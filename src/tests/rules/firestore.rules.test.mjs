@@ -65,6 +65,14 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users/repB'), user('repB', 'reporter'));
     await setDoc(doc(db, 'users/adm1'), user('adm1', 'admin'));
     await setDoc(doc(db, 'users/adm2'), user('adm2', 'admin'));
+    await setDoc(doc(db, 'users/disabledRep'), {
+      ...user('disabledRep', 'reporter'),
+      status: 'disabled',
+    });
+    await setDoc(doc(db, 'users/disabledAdm'), {
+      ...user('disabledAdm', 'admin'),
+      status: 'disabled',
+    });
     // Profil reporter dengan token yang nanti memiliki claim admin.
     await setDoc(doc(db, 'users/collision'), user('collision', 'reporter'));
     // Profil reporter tanpa claim: menguji fallback yang sama dengan backend.
@@ -81,6 +89,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'reports/r1'), report('repA'));
     await setDoc(doc(db, 'reports/r2'), report('repB'));
     await setDoc(doc(db, 'reports/rLegacy'), report('legacyRep'));
+    await setDoc(doc(db, 'reports/rDisabled'), report('disabledRep'));
 
     await setDoc(doc(db, 'reports/r1/evidence/e1'), {
       storagePath: 'reports/r1/evidence/e1.pdf',
@@ -135,6 +144,36 @@ beforeEach(async () => {
       status: 'open',
       createdAt: t,
       updatedAt: t,
+    });
+    await setDoc(doc(db, 'conversations/cDisabled'), conv({
+      reporterId: 'disabledRep',
+      assignedAdminId: null,
+      reportId: 'rDisabled',
+    }));
+
+    await setDoc(doc(db, 'mysukaIdentityMappings/sub-1'), {
+      mysukaUserId: 'sub-1',
+      firebaseUid: 'repA',
+      createdAt: t,
+      updatedAt: t,
+    });
+    await setDoc(doc(db, 'ssoTransactions/state-1'), {
+      state: 'state-1',
+      createdAt: t,
+    });
+    await setDoc(doc(db, 'ssoJtiReplay/jti-1'), {
+      jtiHash: 'jti-1',
+      createdAt: t,
+    });
+    await setDoc(doc(db, 'siskaSessions/sess-1'), {
+      uid: 'repA',
+      authSource: 'mysuka',
+      createdAt: t,
+    });
+    await setDoc(doc(db, 'ssoReconciliationQueue/rec-1'), {
+      mysukaUserId: 'sub-2',
+      status: 'pending',
+      createdAt: t,
     });
 
     await setDoc(doc(db, 'conversations/c1/messages/m1'), {
@@ -385,4 +424,32 @@ test('DEFAULT-DENY: koleksi yang tidak dikenal ditolak untuk seluruh peran', asy
   await assertFails(getDoc(doc(adm('adm1'), 'unknownCollection/x')));
   await assertFails(setDoc(doc(adm('adm1'), 'unknownCollection/x'), { value: 1 }));
   await assertFails(getDoc(doc(rep('repA'), 'unknownCollection/x')));
+});
+
+test('SSO-RULES-01: seluruh koleksi SSO server-only menolak akses Client SDK untuk semua peran', async () => {
+  const targets = [
+    ['mysukaIdentityMappings', 'sub-1'],
+    ['ssoTransactions', 'state-1'],
+    ['ssoJtiReplay', 'jti-1'],
+    ['siskaSessions', 'sess-1'],
+    ['ssoReconciliationQueue', 'rec-1'],
+  ];
+
+  for (const [col, id] of targets) {
+    for (const ctx of [rep('repA'), adm('adm1'), outsider(), anon()]) {
+      await assertFails(getDoc(doc(ctx, `${col}/${id}`)));
+      await assertFails(getDocs(collection(ctx, col)));
+      await assertFails(setDoc(doc(ctx, `${col}/client-write`), { test: true }));
+      await assertFails(updateDoc(doc(ctx, `${col}/${id}`), { test: true }));
+      await assertFails(deleteDoc(doc(ctx, `${col}/${id}`)));
+    }
+  }
+});
+
+test('SSO-RULES-02: akun dengan status disabled ditolak membaca data melalui Client SDK', async () => {
+  await assertFails(getDoc(doc(rep('disabledRep'), 'users/disabledRep')));
+  await assertFails(getDoc(doc(rep('disabledRep'), 'reports/rDisabled')));
+  await assertFails(getDoc(doc(rep('disabledRep'), 'conversations/cDisabled')));
+  await assertFails(getDoc(doc(adm('disabledAdm'), 'reports/r1')));
+  await assertFails(getDoc(doc(adm('disabledAdm'), 'conversations/cDisabled')));
 });

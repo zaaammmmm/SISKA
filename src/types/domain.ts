@@ -3,6 +3,15 @@
 export const USER_ROLES = ['reporter', 'admin'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
+export const AUTH_SOURCES = ['mysuka', 'local'] as const;
+export type AuthSource = (typeof AUTH_SOURCES)[number];
+
+export const USER_ACCOUNT_STATUSES = ['active', 'disabled'] as const;
+export type UserAccountStatus = (typeof USER_ACCOUNT_STATUSES)[number];
+
+export const SSO_RECONCILIATION_STATUSES = ['pending', 'linked', 'rejected'] as const;
+export type SsoReconciliationStatus = (typeof SSO_RECONCILIATION_STATUSES)[number];
+
 export const REPORT_STATUSES = [
   'submitted',
   'under_review',
@@ -71,6 +80,75 @@ export interface UserDocument {
   updatedAt: Date | string;
   avatarPath?: string | null;
   photoUrl?: string | null;
+  mysukaUserId?: string | null;
+  authSource?: AuthSource;
+  status?: UserAccountStatus;
+  nimNip?: string | null;
+  faculty?: string | null;
+  department?: string | null;
+  profileSyncedAt?: Date | string | null;
+}
+
+export interface MysukaIdentityMappingDocument {
+  mysukaUserId: string;
+  firebaseUid: string;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+  linkedBy?: string | null;
+}
+
+export interface SsoTransactionDocument {
+  state: string;
+  codeVerifier: string;
+  codeChallenge: string;
+  codeChallengeMethod: 'S256';
+  browserBindingHash: string;
+  redirectUri: string;
+  returnTo: string;
+  createdAt: Date | string;
+  expiresAt: Date | string;
+  consumedAt: Date | string | null;
+}
+
+export interface SsoJtiReplayDocument {
+  jtiHash: string;
+  purpose: 'mysuka_sso' | 'mysuka_backchannel_logout';
+  sub: string;
+  consumedAt: Date | string;
+  expiresAt: Date | string;
+}
+
+export interface SiskaSessionDocument {
+  sessionHash: string;
+  uid: string;
+  role: UserRole;
+  authSource: AuthSource;
+  mysukaUserId: string | null;
+  mysukaSid: string | null;
+  createdAt: Date | string;
+  expiresAt: Date | string;
+  lastActivityAt: Date | string;
+  lastCentralCheckAt: Date | string | null;
+  centralActivitySyncedAt: Date | string | null;
+  revokedAt: Date | string | null;
+  revokeReason: string | null;
+  rotatedFrom: string | null;
+  firebaseBridgeBoundAt: Date | string | null;
+}
+
+export interface SsoReconciliationDocument {
+  mysukaUserId: string;
+  email: string;
+  displayName: string;
+  nimNip: string | null;
+  candidateUids: string[];
+  reason: 'email_conflict' | 'multiple_matches';
+  status: SsoReconciliationStatus;
+  resolvedBy: string | null;
+  resolvedUid: string | null;
+  resolvedAt: Date | string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
 }
 
 export interface ReportDocument {
@@ -215,7 +293,9 @@ export interface AuditEventDocument {
     | 'conversation'
     | 'knowledgeDocument'
     | 'education'
-    | 'notification';
+    | 'notification'
+    | 'sso_session'
+    | 'sso_reconciliation';
   targetId: string;
   occurredAt: Date | string;
   requestId: string;

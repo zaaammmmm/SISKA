@@ -11,6 +11,7 @@ export {
   type ApiErrorBody,
   type ApiErrorOptions,
   ApiError,
+  redactSensitiveLogText,
   toErrorResponse,
   jsonSuccess,
   resolveRequestId,
@@ -22,3 +23,4 @@ export {
 } from '@/server/rate-limit/limiter';
 export * from '@/server/contracts/ai-service.contract';
 export * from '@/server/contracts/backend-api.manifest';
+export * from '@/server/sso';

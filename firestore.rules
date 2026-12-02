@@ -14,12 +14,17 @@ service cloud.firestore {
       );
     }
 
+    function isAccountActive() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('status', 'active') != 'disabled';
+    }
+
     function isAdmin() {
-      return signedIn() && request.auth.token.get('role', '') == 'admin';
+      return signedIn() && isAccountActive() && request.auth.token.get('role', '') == 'admin';
     }
 
     function isReporter() {
-      return signedIn() && (
+      return signedIn() && isAccountActive() && (
         request.auth.token.get('role', '') == 'reporter' ||
         (
           !hasValidRoleClaim() &&
@@ -94,7 +99,7 @@ service cloud.firestore {
 
     // Koleksi Users
     match /users/{uid} {
-      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow get: if signedIn() && ((request.auth.uid == uid && isAccountActive()) || isAdmin());
       allow list: if false;
       allow create, update, delete: if false;
     }
@@ -143,6 +148,27 @@ service cloud.firestore {
     match /auditEvents/{eventId} {
       allow get, list: if isAdmin();
       allow create, update, delete: if false;
+    }
+
+    // Koleksi SSO & Sesi (Hanya Server / Admin SDK — Deny-All untuk Client SDK)
+    match /mysukaIdentityMappings/{docId} {
+      allow read, write: if false;
+    }
+
+    match /ssoTransactions/{docId} {
+      allow read, write: if false;
+    }
+
+    match /ssoJtiReplay/{docId} {
+      allow read, write: if false;
+    }
+
+    match /siskaSessions/{docId} {
+      allow read, write: if false;
+    }
+
+    match /ssoReconciliationQueue/{docId} {
+      allow read, write: if false;
     }
 
     // Default Deny

@@ -2,6 +2,7 @@
 
 import type {
   AuditEventDocument,
+  AuthSource,
   ConversationStatus,
   EducationCategory,
   EducationIcon,
@@ -10,6 +11,8 @@ import type {
   NotificationTargetType,
   NotificationType,
   ReportStatus,
+  SsoReconciliationStatus,
+  UserAccountStatus,
   UserRole,
 } from '@/types/domain';
 
@@ -49,6 +52,39 @@ export interface SerializedUserProfile {
   createdAt: string;
   updatedAt: string;
   photoUrl?: string | null;
+  authSource?: AuthSource;
+  status?: UserAccountStatus;
+  nimNip?: string | null;
+  faculty?: string | null;
+  department?: string | null;
+}
+
+// DTO Sesi & Rekonsiliasi SSO
+export interface SessionInfoResponse {
+  authenticated: boolean;
+  authSource: AuthSource | null;
+  profile: SerializedUserProfile | null;
+  idleTimeoutSeconds: number;
+  warningBeforeSeconds: number;
+  remainingIdleSeconds: number | null;
+  expiresAt: string | null;
+  portalDashboardUrl: string;
+}
+
+export interface SerializedSsoReconciliationItem {
+  id: string;
+  mysukaUserId: string;
+  email: string;
+  displayName: string;
+  nimNip: string | null;
+  candidateUids: string[];
+  reason: 'email_conflict' | 'multiple_matches';
+  status: SsoReconciliationStatus;
+  resolvedBy: string | null;
+  resolvedUid: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 // DTO Laporan & Riwayat

@@ -147,6 +147,29 @@ export class ApiError extends Error {
   }
 }
 
+// Redaksi Rahasia & Token pada Log
+export function redactSensitiveLogText(rawMessage: string): string {
+  return rawMessage
+    .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, 'Bearer [REDACTED]')
+    .replace(
+      /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+      '[REDACTED PRIVATE KEY]',
+    )
+    .replace(
+      /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+      '[REDACTED_JWT]',
+    )
+    .replace(
+      /([?&](?:code|code_verifier|access_token|id_token|refresh_token|logout_token|client_secret|token))=[^&\s]+/gi,
+      '$1=[REDACTED]',
+    )
+    .replace(
+      /(["']?(?:private[_ -]?key|client[_ -]?secret|shared[_ -]?secret|password|code[_ -]?verifier|access[_ -]?token|id[_ -]?token|refresh[_ -]?token|logout[_ -]?token|authorization[_ -]?code|siska_session|siska_sso_tx|set-cookie|cookie)["']?\s*[:=]\s*["']?)[^\s,;'"&}]+(["']?)/gi,
+      '$1[REDACTED]$2',
+    )
+    .slice(0, 500);
+}
+
 // Serialisasi Respons Error
 export function toErrorResponse(
   error: unknown,
@@ -160,7 +183,9 @@ export function toErrorResponse(
           requestId,
           code: error.code,
           status: error.status,
-          reason: error.internalReason || 'Unhandled internal ApiError',
+          reason: redactSensitiveLogText(
+            error.internalReason || 'Unhandled internal ApiError',
+          ),
           timestamp: new Date().toISOString(),
         }),
       );
@@ -190,11 +215,7 @@ export function toErrorResponse(
   const errorObject = error instanceof Error ? error : null;
   const safeErrorName = errorObject?.name || 'UnknownError';
   const rawMessage = errorObject?.message || String(error ?? 'Unknown error');
-  const safeErrorMessage = rawMessage
-    .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, 'Bearer [REDACTED]')
-    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[REDACTED PRIVATE KEY]')
-    .replace(/(private[_ -]?key|client[_ -]?secret|shared[_ -]?secret|password)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]')
-    .slice(0, 500);
+  const safeErrorMessage = redactSensitiveLogText(rawMessage);
   const errorCode =
     errorObject && 'code' in errorObject &&
     (typeof errorObject.code === 'string' || typeof errorObject.code === 'number')

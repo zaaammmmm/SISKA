@@ -48,3 +48,7 @@ next-env.d.ts
 
 # Catatan internal lokal
 BACKEND-STATUS.md
+
+# Dokumen internal integrasi My-SUKA SSO
+My-SUKA-SSO-Contract-v1.1.md
+SISKA-My-SUKA-SSO-Integration.md

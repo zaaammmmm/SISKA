@@ -13,6 +13,11 @@ export const FIRESTORE_COLLECTIONS = {
   AUDIT_EVENTS: 'auditEvents',
   EDUCATION: 'education',
   NOTIFICATIONS: 'notifications',
+  MYSUKA_IDENTITY_MAPPINGS: 'mysukaIdentityMappings',
+  SSO_TRANSACTIONS: 'ssoTransactions',
+  SSO_JTI_REPLAY: 'ssoJtiReplay',
+  SISKA_SESSIONS: 'siskaSessions',
+  SSO_RECONCILIATION_QUEUE: 'ssoReconciliationQueue',
 } as const;
 
 // Referensi Koleksi
@@ -49,6 +54,16 @@ export const firestoreCollections = {
     getAdminDb().collection(FIRESTORE_COLLECTIONS.AUDIT_EVENTS),
   education: () =>
     getAdminDb().collection(FIRESTORE_COLLECTIONS.EDUCATION),
+  mysukaIdentityMappings: () =>
+    getAdminDb().collection(FIRESTORE_COLLECTIONS.MYSUKA_IDENTITY_MAPPINGS),
+  ssoTransactions: () =>
+    getAdminDb().collection(FIRESTORE_COLLECTIONS.SSO_TRANSACTIONS),
+  ssoJtiReplay: () =>
+    getAdminDb().collection(FIRESTORE_COLLECTIONS.SSO_JTI_REPLAY),
+  siskaSessions: () =>
+    getAdminDb().collection(FIRESTORE_COLLECTIONS.SISKA_SESSIONS),
+  ssoReconciliationQueue: () =>
+    getAdminDb().collection(FIRESTORE_COLLECTIONS.SSO_RECONCILIATION_QUEUE),
 } as const;
 
 // Helper Konversi Waktu

@@ -35,7 +35,16 @@ export type AuditAction =
   | 'education.created'
   | 'education.updated'
   | 'education.deleted'
-  | 'notification.broadcast';
+  | 'notification.broadcast'
+  | 'sso.login_succeeded'
+  | 'sso.login_failed'
+  | 'sso.jit_provisioned'
+  | 'sso.account_reconciled'
+  | 'sso.backchannel_logout'
+  | 'sso.session_revoked_central'
+  | 'sso.session_idle_expired'
+  | 'local.login_succeeded'
+  | 'local.logout';
 
 export interface CreateAuditEventInput {
   actorUid: string;

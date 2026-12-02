@@ -35,6 +35,31 @@ export const RATE_LIMIT_POLICIES = {
     maxRequests: 30,
     windowMs: 60_000,
   },
+  SSO_LAUNCH: {
+    action: 'sso:launch',
+    maxRequests: 20,
+    windowMs: 60_000,
+  },
+  SSO_CALLBACK: {
+    action: 'sso:callback',
+    maxRequests: 20,
+    windowMs: 60_000,
+  },
+  SSO_BACKCHANNEL_LOGOUT: {
+    action: 'sso:backchannel_logout',
+    maxRequests: 60,
+    windowMs: 60_000,
+  },
+  LOCAL_LOGIN: {
+    action: 'auth:local_login',
+    maxRequests: 10,
+    windowMs: 60_000,
+  },
+  FIREBASE_BRIDGE: {
+    action: 'auth:firebase_bridge',
+    maxRequests: 20,
+    windowMs: 60_000,
+  },
 } as const satisfies Record<string, RateLimitRule>;
 
 interface WindowEntry {
