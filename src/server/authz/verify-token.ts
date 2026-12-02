@@ -3,7 +3,10 @@
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase/admin';
 import { ApiError } from '@/server/errors/api-error';
-import { SSO_COOKIE_NAMES } from '@/server/sso/config';
+import {
+  SSO_COOKIE_NAMES,
+  resolveSsoRolloutFlags,
+} from '@/server/sso/config';
 import { assertValidCsrfRequest } from '@/server/sso/csrf';
 import {
   isSiskaSessionActiveByHash,
@@ -89,6 +92,30 @@ export async function verifyBearerToken(request: Request): Promise<Authenticated
   }
 
   const claimRole = decoded.role;
+  const resolvedRole: UserRole | null = isValidRole(claimRole)
+    ? claimRole
+    : userDoc?.role === 'reporter'
+      ? 'reporter'
+      : null;
+
+  // SEC: Tutup celah bypass IdP melalui token Bearer Firebase mentah (tanpa siskaSid).
+  if (!siskaSid) {
+    if (userDoc?.authSource === 'mysuka' && resolvedRole !== 'admin') {
+      throw ApiError.forbidden(
+        'Akun terhubung My-SUKA wajib masuk melalui alur SSO My-SUKA.',
+      );
+    }
+
+    if (
+      resolvedRole === 'reporter' &&
+      !resolveSsoRolloutFlags().allowLocalReporterLogin
+    ) {
+      throw ApiError.forbidden(
+        'Login pelapor langsung melalui Firebase dinonaktifkan. Gunakan SSO My-SUKA.',
+      );
+    }
+  }
+
   if (isValidRole(claimRole)) {
     return {
       uid: decoded.uid,
@@ -146,7 +173,7 @@ export async function verifyRequestAuth(
       uid: verified.session.uid,
       email: verified.user.email ?? null,
       role: verified.role,
-      claimVerified: true,
+      claimVerified: verified.claimVerified,
       authSource: verified.session.authSource,
       sessionId: verified.sessionHash,
       mysukaUserId: verified.session.mysukaUserId,

@@ -40,6 +40,7 @@ export interface VerifiedSiskaSession {
   session: SiskaSessionDocument;
   user: UserDocument;
   role: UserRole;
+  claimVerified: boolean;
   remainingIdleSeconds: number | null;
 }
 
@@ -216,6 +217,7 @@ export async function createSiskaSession(input: {
   mysukaUserId?: string | null;
   mysukaSid?: string | null;
   rotatedFrom?: string | null;
+  expiresAtOverride?: Date;
   now?: Date;
   config?: MysukaSsoConfig;
 }): Promise<CreatedSiskaSession> {
@@ -223,8 +225,23 @@ export async function createSiskaSession(input: {
   const now = input.now ?? new Date();
   const rawToken = generateSecureRandomToken(32);
   const sessionHash = sha256Hex(rawToken);
-  const maxAgeSeconds = cfg.absoluteLifetimeSeconds;
-  const expiresAt = new Date(now.getTime() + maxAgeSeconds * 1000);
+  const defaultExpiresAt = new Date(
+    now.getTime() + cfg.absoluteLifetimeSeconds * 1000,
+  );
+  let expiresAt = defaultExpiresAt;
+  if (
+    input.expiresAtOverride instanceof Date &&
+    Number.isFinite(input.expiresAtOverride.getTime())
+  ) {
+    expiresAt =
+      input.expiresAtOverride.getTime() < defaultExpiresAt.getTime()
+        ? input.expiresAtOverride
+        : defaultExpiresAt;
+  }
+  const maxAgeSeconds = Math.max(
+    0,
+    Math.floor((expiresAt.getTime() - now.getTime()) / 1000),
+  );
 
   const session: SiskaSessionDocument = {
     sessionHash,
@@ -370,6 +387,18 @@ export async function verifySiskaSessionToken(
   }
 
   const effectiveRole: UserRole = user.role ?? session.role;
+  // SEC-F13: Otoritas admin wajib terverifikasi oleh Firebase Auth Custom Claim,
+  // tidak pernah hanya dari dokumen Firestore users/{uid}.role.
+  let claimVerified = effectiveRole !== 'admin';
+  if (effectiveRole === 'admin') {
+    try {
+      const authRecord = await getAdminAuth().getUser(session.uid);
+      claimVerified = authRecord.customClaims?.role === 'admin';
+    } catch {
+      claimVerified = false;
+    }
+  }
+
   let effectiveLastActivityMs = lastActivityMs;
 
   if (options?.touchActivity === true) {
@@ -402,6 +431,7 @@ export async function verifySiskaSessionToken(
     },
     user,
     role: effectiveRole,
+    claimVerified,
     remainingIdleSeconds,
   };
 }
@@ -417,6 +447,12 @@ export async function rotateSiskaSession(
     touchActivity: false,
   });
 
+  const existingExpiresAtMs = parseTimestampMs(verified.session.expiresAt);
+  const expiresAtOverride =
+    Number.isFinite(existingExpiresAtMs) && existingExpiresAtMs > now.getTime()
+      ? new Date(existingExpiresAtMs)
+      : undefined;
+
   const created = await createSiskaSession({
     uid: verified.session.uid,
     role: verified.role,
@@ -424,6 +460,7 @@ export async function rotateSiskaSession(
     mysukaUserId: verified.session.mysukaUserId,
     mysukaSid: verified.session.mysukaSid,
     rotatedFrom: verified.sessionHash,
+    ...(expiresAtOverride ? { expiresAtOverride } : {}),
     now,
     config: options?.config,
   });

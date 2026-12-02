@@ -13,6 +13,7 @@ import {
 import {
   SSO_COOKIE_NAMES,
   requireMysukaSsoConfig,
+  resolveMysukaSsoConfig,
 } from '@/server/sso/config';
 import { exchangeAuthorizationCode } from '@/server/sso/idp-client';
 import { verifyMysukaHandoffJwt } from '@/server/sso/jwt-verifier';
@@ -33,32 +34,32 @@ function resolveClientIpKey(request: Request): string {
   return xff || xRealIp || 'unknown';
 }
 
-function resolveRequestOrigin(
+function resolveAllowedRedirectOrigin(
   request: Request,
-  fallbackOrigin: string,
+  callbackUrl: string,
 ): string {
-  const forwardedHost = request.headers
-    .get('x-forwarded-host')
-    ?.split(',')[0]
-    ?.trim();
-  const forwardedProto = request.headers
-    .get('x-forwarded-proto')
-    ?.split(',')[0]
-    ?.trim()
-    .toLowerCase();
-
-  if (
-    forwardedHost &&
-    (forwardedProto === 'https' || forwardedProto === 'http')
-  ) {
-    return `${forwardedProto}://${forwardedHost}`;
-  }
-
+  let canonicalOrigin = 'https://mysuka.web.id';
   try {
-    return new URL(request.url).origin;
+    canonicalOrigin = new URL(callbackUrl).origin;
   } catch {
-    return fallbackOrigin;
+    // Tetap gunakan fallback origin terpercaya
   }
+
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      const reqUrl = new URL(request.url);
+      if (
+        (reqUrl.hostname === 'localhost' || reqUrl.hostname === '127.0.0.1') &&
+        (reqUrl.protocol === 'http:' || reqUrl.protocol === 'https:')
+      ) {
+        return reqUrl.origin;
+      }
+    } catch {
+      // Abaikan URL permintaan yang tidak valid
+    }
+  }
+
+  return canonicalOrigin;
 }
 
 function mapCallbackErrorCode(error: unknown): string {
@@ -78,13 +79,13 @@ function mapCallbackErrorCode(error: unknown): string {
 // GET /siska/sso-callback
 export async function GET(request: NextRequest) {
   const requestId = resolveRequestId(request);
-  let fallbackOrigin = 'https://mysuka.web.id';
+  let callbackUrl = 'https://mysuka.web.id/siska/sso-callback';
   try {
-    fallbackOrigin = new URL(requireMysukaSsoConfig().callbackUrl).origin;
+    callbackUrl = resolveMysukaSsoConfig().callbackUrl;
   } catch {
     // Tetap gunakan fallback aman
   }
-  const origin = resolveRequestOrigin(request, fallbackOrigin);
+  const origin = resolveAllowedRedirectOrigin(request, callbackUrl);
 
   const redirectWithSsoError = (errorCode: string): NextResponse => {
     const target = `${origin}${withBasePath('/login')}?sso_error=${encodeURIComponent(errorCode)}`;

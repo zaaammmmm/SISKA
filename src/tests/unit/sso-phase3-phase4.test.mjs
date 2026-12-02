@@ -39,6 +39,8 @@ import {
   parseCookieHeader,
 } from '@/server/sso/session.service';
 import { computePkceS256Challenge, sha256Hex } from '@/server/sso/transaction.service';
+import { assertValidCsrfRequest } from '@/server/sso/csrf';
+import { resolveMysukaSsoConfig } from '@/server/sso/config';
 
 import { GET as ssoLaunchGet } from '@/app/api/v1/auth/sso/launch/route';
 import { GET as ssoCallbackGet } from '@/app/sso-callback/route';
@@ -918,5 +920,422 @@ test('T4.2–T4.5: Launch → Callback → Cookie Session → Bridge → Unified
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+// ── Audit Fixes #1–#5: Hardening Verification ───────────────────────────────
+
+test('Audit Fixes #1–#5: Bearer bypass, X-Forwarded-Host redirect, 8h rotation, Admin claim cookie/bridge, & strict CSRF', async () => {
+  await withEnv(SSO_BASE_ENV, async () => {
+    resetMockFirebaseAdmin();
+    clearJwksCache();
+
+    // Fix #1: Raw Firebase Bearer token bypass ditutup
+    seedMockDocs([
+      {
+        path: 'users/rep_local_bypass',
+        data: {
+          uid: 'rep_local_bypass',
+          displayName: 'Reporter Lokal',
+          email: 'replocal@siska.test',
+          role: 'reporter',
+          authSource: 'local',
+          status: 'active',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+      {
+        path: 'users/rep_mysuka_bypass',
+        data: {
+          uid: 'rep_mysuka_bypass',
+          displayName: 'Reporter MySUKA',
+          email: 'repmysuka@student.uin-suka.ac.id',
+          role: 'reporter',
+          authSource: 'mysuka',
+          mysukaUserId: 'sub-byp-1',
+          status: 'active',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+    ]);
+
+    // 1a. Flag ALLOW_LOCAL_REPORTER_LOGIN=false menolak raw Bearer reporter (claim maupun fallback doc)
+    const rawRepWithClaimRes = await reportsGet(
+      new NextRequest('https://mysuka.web.id/siska/api/v1/reports', {
+        headers: {
+          Authorization: `Bearer ${makeBearerToken({
+            uid: 'rep_local_bypass',
+            email: 'replocal@siska.test',
+            role: 'reporter',
+          })}`,
+        },
+      }),
+      { params: Promise.resolve({}) },
+    );
+    assert.equal(rawRepWithClaimRes.status, 403);
+
+    const rawRepFallbackRes = await reportsGet(
+      new NextRequest('https://mysuka.web.id/siska/api/v1/reports', {
+        headers: {
+          Authorization: `Bearer ${makeBearerToken({
+            uid: 'rep_local_bypass',
+            email: 'replocal@siska.test',
+          })}`,
+        },
+      }),
+      { params: Promise.resolve({}) },
+    );
+    assert.equal(rawRepFallbackRes.status, 403);
+
+    // 1b. Flag true mengizinkan reporter lokal, namun TETAP menolak authSource='mysuka' tanpa siskaSid
+    await withEnv({ ALLOW_LOCAL_REPORTER_LOGIN: 'true' }, async () => {
+      const localAllowedRes = await reportsGet(
+        new NextRequest('https://mysuka.web.id/siska/api/v1/reports', {
+          headers: {
+            Authorization: `Bearer ${makeBearerToken({
+              uid: 'rep_local_bypass',
+              email: 'replocal@siska.test',
+              role: 'reporter',
+            })}`,
+          },
+        }),
+        { params: Promise.resolve({}) },
+      );
+      assert.equal(localAllowedRes.status, 200);
+
+      const mysukaRawBlockedRes = await reportsGet(
+        new NextRequest('https://mysuka.web.id/siska/api/v1/reports', {
+          headers: {
+            Authorization: `Bearer ${makeBearerToken({
+              uid: 'rep_mysuka_bypass',
+              email: 'repmysuka@student.uin-suka.ac.id',
+              role: 'reporter',
+            })}`,
+          },
+        }),
+        { params: Promise.resolve({}) },
+      );
+      assert.equal(mysukaRawBlockedRes.status, 403);
+    });
+
+    // 1c. Firebase bridge token (dengan siskaSid aktif) tetap diizinkan meskipun flag false
+    const bridgeSess = await createSiskaSession({
+      uid: 'rep_mysuka_bypass',
+      role: 'reporter',
+      authSource: 'mysuka',
+      mysukaUserId: 'sub-byp-1',
+      mysukaSid: 'sid-byp-1',
+    });
+    const validBridgeRes = await reportsGet(
+      new NextRequest('https://mysuka.web.id/siska/api/v1/reports', {
+        headers: {
+          Authorization: `Bearer ${makeBearerToken({
+            uid: 'rep_mysuka_bypass',
+            email: 'repmysuka@student.uin-suka.ac.id',
+            role: 'reporter',
+            siskaSid: bridgeSess.sessionHash,
+          })}`,
+        },
+      }),
+      { params: Promise.resolve({}) },
+    );
+    assert.equal(validBridgeRes.status, 200);
+
+    // Fix #2: /sso-callback mengabaikan X-Forwarded-Host pada error maupun success redirect
+    const errXfhRes = await ssoCallbackGet(
+      new NextRequest('https://mysuka.web.id/siska/sso-callback?error=access_denied', {
+        headers: {
+          'x-forwarded-host': 'evil.example',
+          'x-forwarded-proto': 'https',
+        },
+      }),
+    );
+    assert.equal(errXfhRes.status, 302);
+    assert.equal(
+      errXfhRes.headers.get('location'),
+      'https://mysuka.web.id/siska/login?sso_error=access_denied',
+    );
+
+    const rsa = createRsaSigner('mysuka-xfh-key');
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (url === 'https://mysuka.web.id/api/sso/exchange') {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const jwt = rsa.signJwt({
+          iss: 'https://mysuka.web.id',
+          aud: 'siska',
+          sub: '66666666-7777-4888-9999-aaaaaaaaaaaa',
+          iat: nowSec,
+          exp: nowSec + 60,
+          jti: `jti-xfh-${Math.random().toString(36).slice(2)}`,
+          typ: 'mysuka_sso',
+          service_id: 'siska',
+          sid: 'sid-xfh-1',
+          profile: {
+            nim_nip: '22106050777',
+            email: 'xfh.tester@student.uin-suka.ac.id',
+            name: 'XFH Tester',
+            role: 'MAHASISWA',
+            faculty: 'FST',
+            department: 'TI',
+            status: 'active',
+            photo_url: null,
+          },
+        });
+        return new Response(
+          JSON.stringify({ token_type: 'Bearer', access_token: jwt, expires_in: 60 }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === 'https://mysuka.web.id/.well-known/jwks.json') {
+        return new Response(JSON.stringify({ keys: [rsa.jwk] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+
+    try {
+      const launchRes = await ssoLaunchGet(
+        new NextRequest('https://mysuka.web.id/siska/api/v1/auth/sso/launch'),
+      );
+      const launchLoc = new URL(launchRes.headers.get('location'));
+      const state = launchLoc.searchParams.get('state');
+      const txCookie = extractCookieValueFromSetCookies(
+        launchRes.headers.getSetCookie(),
+        'siska_sso_tx',
+      );
+      const okXfhRes = await ssoCallbackGet(
+        new NextRequest(
+          `https://mysuka.web.id/siska/sso-callback?code=OK_XFH&state=${encodeURIComponent(state)}`,
+          {
+            headers: {
+              Cookie: `siska_sso_tx=${encodeURIComponent(txCookie)}`,
+              'x-forwarded-host': 'evil.example',
+              'x-forwarded-proto': 'https',
+            },
+          },
+        ),
+      );
+      assert.equal(okXfhRes.status, 302);
+      assert.equal(
+        okXfhRes.headers.get('location'),
+        'https://mysuka.web.id/siska/dashboard',
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    // Fix #3: rotateSiskaSession mempertahankan absolute lifetime 8 jam awal
+    const t0 = new Date('2026-12-03T00:00:00Z');
+    const sessToRotate = await createSiskaSession({
+      uid: 'rep_mysuka_bypass',
+      role: 'reporter',
+      authSource: 'mysuka',
+      mysukaUserId: 'sub-byp-1',
+      mysukaSid: 'sid-rot-fix3',
+      now: t0,
+    });
+    for (let m = 20; m <= 400; m += 20) {
+      await verifySiskaSessionToken(sessToRotate.rawToken, {
+        now: new Date(t0.getTime() + m * 60_000),
+        touchActivity: true,
+      });
+    }
+    const t7h = new Date(t0.getTime() + 7 * 3600_000);
+    const rotated = await rotateSiskaSession(sessToRotate.rawToken, { now: t7h });
+    assert.equal(
+      new Date(rotated.session.expiresAt).getTime(),
+      t0.getTime() + 8 * 3600_000,
+    );
+    assert.equal(rotated.maxAgeSeconds, 3600);
+
+    await verifySiskaSessionToken(rotated.rawToken, {
+      now: new Date(t0.getTime() + 440 * 60_000),
+      touchActivity: true,
+    });
+    await verifySiskaSessionToken(rotated.rawToken, {
+      now: new Date(t0.getTime() + 460 * 60_000),
+      touchActivity: true,
+    });
+    await assert.rejects(
+      () =>
+        verifySiskaSessionToken(rotated.rawToken, {
+          now: new Date(t0.getTime() + 8 * 3600_000 + 1000),
+        }),
+      (err) =>
+        err instanceof ApiError &&
+        err.status === 401 &&
+        err.message.includes('Batas waktu maksimum'),
+    );
+
+    // Fix #4: SEC-F13 Custom Claim role='admin' wajib terverifikasi untuk siska_session & bridge
+    seedMockDocs([
+      {
+        path: 'users/admin_spoofed_1',
+        data: {
+          uid: 'admin_spoofed_1',
+          displayName: 'Spoofed Admin Doc',
+          email: 'spoof@siska.test',
+          role: 'admin',
+          authSource: 'mysuka',
+          mysukaUserId: 'sub-spoof-1',
+          status: 'active',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+      {
+        path: 'users/admin_claimed_1',
+        data: {
+          uid: 'admin_claimed_1',
+          displayName: 'Real Claimed Admin',
+          email: 'claimed@siska.test',
+          role: 'admin',
+          authSource: 'local',
+          status: 'active',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+    ]);
+    seedMockAuthUser({
+      uid: 'admin_spoofed_1',
+      email: 'spoof@siska.test',
+      customClaims: { role: 'reporter' },
+    });
+    seedMockAuthUser({
+      uid: 'admin_claimed_1',
+      email: 'claimed@siska.test',
+      customClaims: { role: 'admin' },
+    });
+
+    const spoofedAdminSess = await createSiskaSession({
+      uid: 'admin_spoofed_1',
+      role: 'admin',
+      authSource: 'mysuka',
+      mysukaUserId: 'sub-spoof-1',
+      mysukaSid: 'sid-spoof-1',
+    });
+    const spoofedReconRes = await adminReconListGet(
+      new NextRequest('https://mysuka.web.id/siska/api/v1/admin/sso/reconciliation', {
+        headers: {
+          Cookie: `siska_session=${encodeURIComponent(spoofedAdminSess.rawToken)}`,
+        },
+      }),
+      { params: Promise.resolve({}) },
+    );
+    assert.equal(spoofedReconRes.status, 403);
+
+    const spoofedBridgeRes = await firebaseBridgePost(
+      new NextRequest('https://mysuka.web.id/siska/api/v1/auth/firebase-bridge', {
+        method: 'POST',
+        headers: {
+          Cookie: `siska_session=${encodeURIComponent(spoofedAdminSess.rawToken)}`,
+          Origin: 'https://mysuka.web.id',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      }),
+    );
+    assert.equal(spoofedBridgeRes.status, 403);
+    assert.ok(
+      JSON.stringify(await spoofedBridgeRes.json()).includes('Klaim otoritas admin'),
+    );
+
+    const claimedAdminSess = await createSiskaSession({
+      uid: 'admin_claimed_1',
+      role: 'admin',
+      authSource: 'local',
+    });
+    const claimedReconRes = await adminReconListGet(
+      new NextRequest('https://mysuka.web.id/siska/api/v1/admin/sso/reconciliation', {
+        headers: {
+          Cookie: `siska_session=${encodeURIComponent(claimedAdminSess.rawToken)}`,
+        },
+      }),
+      { params: Promise.resolve({}) },
+    );
+    assert.equal(claimedReconRes.status, 200);
+
+    const claimedBridgeRes = await firebaseBridgePost(
+      new NextRequest('https://mysuka.web.id/siska/api/v1/auth/firebase-bridge', {
+        method: 'POST',
+        headers: {
+          Cookie: `siska_session=${encodeURIComponent(claimedAdminSess.rawToken)}`,
+          Origin: 'https://mysuka.web.id',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      }),
+    );
+    assert.equal(claimedBridgeRes.status, 200);
+    const claimedBridgeJson = await claimedBridgeRes.json();
+    const decodedClaimedBridge = JSON.parse(
+      Buffer.from(claimedBridgeJson.customToken, 'base64url').toString('utf8'),
+    );
+    assert.equal(decodedClaimedBridge.claims.role, 'admin');
+
+    // Fix #5: CSRF allowedOrigins tidak mempercayai issuer atau header Host/X-Forwarded-Proto
+    await withEnv(
+      {
+        MYSUKA_ISSUER: 'https://mysuka.web.id',
+        MYSUKA_CALLBACK_URL: 'https://siska.mysuka.web.id/siska/sso-callback',
+      },
+      async () => {
+        const subCfg = resolveMysukaSsoConfig();
+
+        assert.throws(
+          () =>
+            assertValidCsrfRequest(
+              new NextRequest('https://siska.mysuka.web.id/siska/api/v1/reports', {
+                method: 'POST',
+                headers: {
+                  Origin: 'https://mysuka.web.id',
+                  'X-Requested-With': 'XMLHttpRequest',
+                },
+              }),
+              subCfg,
+            ),
+          (err) =>
+            err instanceof ApiError &&
+            err.status === 403 &&
+            err.message.includes('Origin permintaan'),
+        );
+
+        assert.throws(
+          () =>
+            assertValidCsrfRequest(
+              new NextRequest('https://siska.mysuka.web.id/siska/api/v1/reports', {
+                method: 'POST',
+                headers: {
+                  Host: 'evil.example',
+                  Origin: 'https://evil.example',
+                  'X-Requested-With': 'XMLHttpRequest',
+                },
+              }),
+              subCfg,
+            ),
+          (err) =>
+            err instanceof ApiError &&
+            err.status === 403 &&
+            err.message.includes('Origin permintaan'),
+        );
+
+        assert.doesNotThrow(() =>
+          assertValidCsrfRequest(
+            new NextRequest('https://siska.mysuka.web.id/siska/api/v1/reports', {
+              method: 'POST',
+              headers: {
+                Origin: 'https://siska.mysuka.web.id',
+                'X-Requested-With': 'XMLHttpRequest',
+              },
+            }),
+            subCfg,
+          ),
+        );
+      },
+    );
   });
 });

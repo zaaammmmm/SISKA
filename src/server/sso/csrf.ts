@@ -45,31 +45,25 @@ export function assertValidCsrfRequest(
   const cfg = config ?? resolveMysukaSsoConfig();
   const allowedOrigins = new Set<string>();
 
-  const requestOrigin = tryParseOrigin(request.url);
-  if (requestOrigin) allowedOrigins.add(requestOrigin);
-
   const callbackOrigin = tryParseOrigin(cfg.callbackUrl);
-  if (callbackOrigin) allowedOrigins.add(callbackOrigin);
+  if (callbackOrigin) {
+    allowedOrigins.add(callbackOrigin);
+  }
 
-  const issuerOrigin = tryParseOrigin(cfg.issuer);
-  if (issuerOrigin) allowedOrigins.add(issuerOrigin);
-
-  const hostHeader = request.headers.get('host')?.trim();
-  if (hostHeader) {
-    const forwardedProto = request.headers
-      .get('x-forwarded-proto')
-      ?.split(',')[0]
-      ?.trim()
-      .toLowerCase();
-    const fallbackProto =
-      requestOrigin && requestOrigin.startsWith('https://') ? 'https' : 'http';
-    const proto =
-      forwardedProto === 'https' || forwardedProto === 'http'
-        ? forwardedProto
-        : fallbackProto;
-    const hostOrigin = tryParseOrigin(`${proto}://${hostHeader}`);
-    if (hostOrigin) {
-      allowedOrigins.add(hostOrigin);
+  if (process.env.NODE_ENV !== 'production') {
+    const requestOrigin = tryParseOrigin(request.url);
+    if (requestOrigin) {
+      try {
+        const parsedReqOrigin = new URL(requestOrigin);
+        if (
+          parsedReqOrigin.hostname === 'localhost' ||
+          parsedReqOrigin.hostname === '127.0.0.1'
+        ) {
+          allowedOrigins.add(requestOrigin);
+        }
+      } catch {
+        // Abaikan origin tidak valid
+      }
     }
   }
 

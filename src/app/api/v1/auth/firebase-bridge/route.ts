@@ -36,6 +36,10 @@ export async function POST(request: NextRequest) {
       touchActivity: false,
     });
 
+    if (verified.role === 'admin' && !verified.claimVerified) {
+      throw ApiError.forbidden('Klaim otoritas admin tidak terverifikasi.');
+    }
+
     enforceRateLimit(verified.session.uid, RATE_LIMIT_POLICIES.FIREBASE_BRIDGE);
 
     const customToken = await getAdminAuth().createCustomToken(
