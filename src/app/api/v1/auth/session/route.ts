@@ -7,6 +7,7 @@ import {
   toErrorResponse,
 } from '@/server/errors/api-error';
 import { serializeUserDoc } from '@/server/services/profile.service';
+import { ensureCentralSessionActive } from '@/server/sso/central-session.service';
 import {
   SSO_COOKIE_NAMES,
   resolveMysukaSsoConfig,
@@ -43,6 +44,15 @@ export async function GET(request: NextRequest) {
     const verified = await verifySiskaSessionToken(rawCookie, {
       touchActivity: false,
       config: cfg,
+      requestId,
+    });
+
+    await ensureCentralSessionActive({
+      sessionHash: verified.sessionHash,
+      session: verified.session,
+      sensitiveOperation: false,
+      requestId,
+      config: cfg,
     });
 
     const profile = serializeUserDoc(verified.session.uid, {
@@ -70,7 +80,12 @@ export async function GET(request: NextRequest) {
       error instanceof ApiError &&
       (error.status === 401 || error.status === 403)
     ) {
-      const response = jsonSuccess(buildUnauthenticatedPayload(), requestId, 200);
+      const response = jsonSuccess(
+        buildUnauthenticatedPayload(),
+        requestId,
+        200,
+        error.headers,
+      );
       clearSessionCookie(response, { request });
       return response;
     }

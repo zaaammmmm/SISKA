@@ -8,5 +8,5 @@ export const GET = withAuthenticatedRoute(
     const summary = await getReportsSummary(caller);
     return jsonSuccess(summary, requestId, 200);
   },
-  { roles: ['reporter', 'admin'] },
+  { roles: ['reporter', 'admin'], countsAsUserActivity: true },
 );

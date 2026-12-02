@@ -28,6 +28,7 @@ export const SSO_LIMITS = {
   DEFAULT_IDLE_WARNING_SECONDS: 120,
   DEFAULT_ABSOLUTE_LIFETIME_SECONDS: 28800,
   DEFAULT_CENTRAL_CHECK_INTERVAL_SECONDS: 180,
+  DEFAULT_ACTIVITY_SYNC_THROTTLE_SECONDS: 45,
   DEFAULT_JWKS_CACHE_TTL_SECONDS: 300,
   DEFAULT_IDP_HTTP_TIMEOUT_MS: 10000,
 } as const;
@@ -54,6 +55,7 @@ export interface MysukaSsoConfig {
   idleWarningSeconds: number;
   absoluteLifetimeSeconds: number;
   centralCheckIntervalSeconds: number;
+  activitySyncThrottleSeconds: number;
   jwksCacheTtlSeconds: number;
   httpTimeoutMs: number;
   rollout: SsoRolloutFlags;
@@ -286,6 +288,12 @@ function buildConfigAndErrors(): {
     60,
     300,
   );
+  const activitySyncThrottleSeconds = parseBoundedInt(
+    process.env.SSO_ACTIVITY_SYNC_THROTTLE_SEC,
+    SSO_LIMITS.DEFAULT_ACTIVITY_SYNC_THROTTLE_SECONDS,
+    15,
+    120,
+  );
   const jwksCacheTtlSeconds = parseBoundedInt(
     process.env.SSO_JWKS_CACHE_TTL_SEC,
     SSO_LIMITS.DEFAULT_JWKS_CACHE_TTL_SECONDS,
@@ -319,6 +327,7 @@ function buildConfigAndErrors(): {
       idleWarningSeconds,
       absoluteLifetimeSeconds,
       centralCheckIntervalSeconds,
+      activitySyncThrottleSeconds,
       jwksCacheTtlSeconds,
       httpTimeoutMs,
       rollout: resolveSsoRolloutFlags(),

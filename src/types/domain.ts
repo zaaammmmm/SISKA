@@ -12,6 +12,9 @@ export type UserAccountStatus = (typeof USER_ACCOUNT_STATUSES)[number];
 export const SSO_RECONCILIATION_STATUSES = ['pending', 'linked', 'rejected'] as const;
 export type SsoReconciliationStatus = (typeof SSO_RECONCILIATION_STATUSES)[number];
 
+export const IDENTITY_CHANNELS = ['institution', 'anonymous'] as const;
+export type IdentityChannel = (typeof IDENTITY_CHANNELS)[number];
+
 export const REPORT_STATUSES = [
   'submitted',
   'under_review',
@@ -87,6 +90,8 @@ export interface UserDocument {
   faculty?: string | null;
   department?: string | null;
   profileSyncedAt?: Date | string | null;
+  isAnonymous?: boolean;
+  identityChannel?: IdentityChannel;
 }
 
 export interface MysukaIdentityMappingDocument {
@@ -134,6 +139,7 @@ export interface SiskaSessionDocument {
   revokeReason: string | null;
   rotatedFrom: string | null;
   firebaseBridgeBoundAt: Date | string | null;
+  identityChannel?: IdentityChannel;
 }
 
 export interface SsoReconciliationDocument {
@@ -162,6 +168,8 @@ export interface ReportDocument {
   createdAt?: Date | string;
   updatedAt?: Date | string;
   resolvedAt?: Date | string | null;
+  isAnonymous?: boolean;
+  identityChannel?: IdentityChannel;
 }
 
 export interface EvidenceDocument {

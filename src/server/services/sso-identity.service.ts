@@ -12,6 +12,10 @@ import type { AuthenticatedCaller } from '@/server/authz/verify-token';
 import { ApiError } from '@/server/errors/api-error';
 import { recordAuditEventInTransaction } from '@/server/services/audit.service';
 import { serializeUserDoc } from '@/server/services/profile.service';
+import {
+  assertInstitutionIdentityEligibleForSso,
+  isAnonymousUserRecord,
+} from '@/server/sso/anonymous-isolation';
 import { isFirestoreAlreadyExistsError } from '@/server/sso/jti-replay.service';
 import type { VerifiedHandoffJwtPayload } from '@/server/sso/jwt-verifier';
 import { sha256Hex } from '@/server/sso/transaction.service';
@@ -109,6 +113,8 @@ async function syncExistingMappedUser(params: {
     }
 
     const existing = userSnap.data() as UserDocument;
+    assertInstitutionIdentityEligibleForSso(existing);
+
     if (existing.status === 'disabled') {
       throw ApiError.forbidden(
         'Akun SISKA Anda sedang dinonaktifkan. Hubungi administrator.',
@@ -255,6 +261,9 @@ export async function resolveOrProvisionMysukaUser(
     .get();
   for (const doc of emailSnap.docs) {
     const data = doc.data() as UserDocument;
+    if (isAnonymousUserRecord(data)) {
+      continue;
+    }
     if (data.mysukaUserId !== sub) {
       candidateUidSet.add(doc.id);
     }
@@ -270,7 +279,9 @@ export async function resolveOrProvisionMysukaUser(
       const authProfileData = authProfileSnap.exists
         ? (authProfileSnap.data() as UserDocument)
         : null;
-      if (!authProfileData || authProfileData.mysukaUserId !== sub) {
+      if (authProfileData && isAnonymousUserRecord(authProfileData)) {
+        // Jalur anonim tidak pernah boleh ditautkan atau dianggap konflik akun institusi
+      } else if (!authProfileData || authProfileData.mysukaUserId !== sub) {
         candidateUidSet.add(existingAuthUser.uid);
       }
     }
@@ -358,6 +369,8 @@ export async function resolveOrProvisionMysukaUser(
         mysukaUserId: sub,
         authSource: 'mysuka',
         status: 'active',
+        isAnonymous: false,
+        identityChannel: 'institution',
         nimNip: profile.nim_nip,
         faculty: profile.faculty,
         department: profile.department,
@@ -523,6 +536,8 @@ export async function linkSsoReconciliationAccount(
     }
 
     const userData = userSnap.data() as UserDocument;
+    assertInstitutionIdentityEligibleForSso(userData);
+
     if (
       userData.mysukaUserId &&
       userData.mysukaUserId !== queueData.mysukaUserId

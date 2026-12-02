@@ -9,8 +9,13 @@ import {
 } from '@/server/sso/config';
 import { assertValidCsrfRequest } from '@/server/sso/csrf';
 import {
-  isSiskaSessionActiveByHash,
+  ensureCentralSessionActive,
+  syncCentralSessionActivity,
+} from '@/server/sso/central-session.service';
+import {
+  getActiveSiskaSessionByHash,
   readCookieFromRequest,
+  touchSiskaSessionActivity,
   verifySiskaSessionToken,
 } from '@/server/sso/session.service';
 import {
@@ -51,7 +56,10 @@ export function extractBearerToken(request: Request): string {
 }
 
 // Verifikasi Identitas Pemanggil via Firebase Bearer Token
-export async function verifyBearerToken(request: Request): Promise<AuthenticatedCaller> {
+export async function verifyBearerToken(
+  request: Request,
+  options?: { sensitiveOperation?: boolean; requestId?: string },
+): Promise<AuthenticatedCaller> {
   const rawToken = extractBearerToken(request);
 
   let decoded: DecodedIdToken;
@@ -61,17 +69,32 @@ export async function verifyBearerToken(request: Request): Promise<Authenticated
     throw ApiError.unauthenticated('Token autentikasi tidak valid, telah kedaluwarsa, atau telah dicabut.');
   }
 
-  // Jika token berasal dari Firebase bridge terikat sesi SSO, wajib pastikan sesi server masih aktif
+  // Jika token berasal dari Firebase bridge terikat sesi SSO, wajib pastikan sesi server & pusat masih aktif
   const siskaSid =
     typeof decoded.siskaSid === 'string' && decoded.siskaSid.trim().length > 0
       ? decoded.siskaSid.trim()
       : null;
   if (siskaSid) {
-    const bridgeSessionActive = await isSiskaSessionActiveByHash(siskaSid);
-    if (!bridgeSessionActive) {
+    const activeBridgeSession = await getActiveSiskaSessionByHash(siskaSid, {
+      requestId: options?.requestId,
+    });
+    if (!activeBridgeSession) {
       throw ApiError.unauthenticated(
         'Sesi bridge autentikasi telah berakhir atau dicabut.',
+        {
+          reason: 'session_revoked',
+          headers: { 'X-Siska-Session-Status': 'session_revoked' },
+        },
       );
+    }
+
+    if (activeBridgeSession.session.authSource === 'mysuka') {
+      await ensureCentralSessionActive({
+        sessionHash: siskaSid,
+        session: activeBridgeSession.session,
+        sensitiveOperation: options?.sensitiveOperation,
+        requestId: options?.requestId ?? 'req_bearer_bridge',
+      });
     }
   }
 
@@ -156,7 +179,12 @@ export async function verifyBearerToken(request: Request): Promise<Authenticated
 // Verifikasi Terpadu (Prioritas Server-Side Session Cookie, Fallback Bearer Token)
 export async function verifyRequestAuth(
   request: Request,
-  options?: { touchActivity?: boolean; enforceCsrf?: boolean },
+  options?: {
+    touchActivity?: boolean;
+    enforceCsrf?: boolean;
+    sensitiveOperation?: boolean;
+    requestId?: string;
+  },
 ): Promise<AuthenticatedCaller> {
   const sessionCookie = readCookieFromRequest(request, SSO_COOKIE_NAMES.SESSION);
 
@@ -166,8 +194,29 @@ export async function verifyRequestAuth(
     }
 
     const verified = await verifySiskaSessionToken(sessionCookie, {
-      touchActivity: options?.touchActivity ?? false,
+      touchActivity: false,
+      requestId: options?.requestId,
     });
+
+    await ensureCentralSessionActive({
+      sessionHash: verified.sessionHash,
+      session: verified.session,
+      sensitiveOperation: options?.sensitiveOperation,
+      requestId: options?.requestId ?? 'req_session_check',
+    });
+
+    if (options?.touchActivity === true) {
+      const touched = await touchSiskaSessionActivity(
+        verified.sessionHash,
+        verified,
+      );
+      verified.session.lastActivityAt = touched.lastActivityAt;
+      await syncCentralSessionActivity({
+        sessionHash: verified.sessionHash,
+        session: verified.session,
+        requestId: options?.requestId ?? 'req_activity_sync',
+      });
+    }
 
     return {
       uid: verified.session.uid,
@@ -181,7 +230,10 @@ export async function verifyRequestAuth(
     };
   }
 
-  return verifyBearerToken(request);
+  return verifyBearerToken(request, {
+    sensitiveOperation: options?.sensitiveOperation,
+    requestId: options?.requestId,
+  });
 }
 
 // Verifikasi Token/Sesi Opsional

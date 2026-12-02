@@ -21,7 +21,11 @@ export const GET = withAuthenticatedRoute<ReportRouteParams>(
     const detail = await getReportDetail(caller, reportId);
     return jsonSuccess(detail, requestId, 200);
   },
-  { roles: ['reporter', 'admin'] },
+  {
+    roles: ['reporter', 'admin'],
+    sensitiveOperation: true,
+    countsAsUserActivity: true,
+  },
 );
 
 // PATCH /api/v1/reports/[id]
@@ -33,5 +37,9 @@ export const PATCH = withAuthenticatedRoute<ReportRouteParams>(
     const updated = await updateReportStatus(caller, reportId, input, requestId);
     return jsonSuccess(updated, requestId, 200);
   },
-  { adminOnly: true },
+  {
+    adminOnly: true,
+    sensitiveOperation: true,
+    countsAsUserActivity: true,
+  },
 );

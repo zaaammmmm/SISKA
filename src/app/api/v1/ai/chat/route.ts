@@ -24,5 +24,5 @@ export const POST = withAuthenticatedRoute(
     const response = await answerGeneralQuestion(caller, input, requestId);
     return jsonSuccess(response, requestId, 200);
   },
-  { roles: ['reporter', 'admin'] },
+  { roles: ['reporter', 'admin'], countsAsUserActivity: true },
 );

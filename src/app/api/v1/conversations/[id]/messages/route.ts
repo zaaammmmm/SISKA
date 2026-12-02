@@ -25,7 +25,7 @@ export const GET = withAuthenticatedRoute<ConversationMessagesRouteParams>(
     const result = await listMessages(caller, conversationId, pagination);
     return jsonSuccess(result, requestId, 200);
   },
-  { roles: ['reporter', 'admin'] },
+  { roles: ['reporter', 'admin'], countsAsUserActivity: true },
 );
 
 // POST /api/v1/conversations/[id]/messages
@@ -47,5 +47,9 @@ export const POST = withAuthenticatedRoute<ConversationMessagesRouteParams>(
     const created = await sendMessage(caller, conversationId, input);
     return jsonSuccess(created, requestId, 201);
   },
-  { roles: ['reporter', 'admin'] },
+  {
+    roles: ['reporter', 'admin'],
+    sensitiveOperation: true,
+    countsAsUserActivity: true,
+  },
 );

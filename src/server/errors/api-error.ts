@@ -15,6 +15,7 @@ export interface ApiErrorOptions {
   code: ApiErrorCode;
   status: number;
   message: string;
+  reason?: string;
   fields?: ApiErrorFieldMap;
   headers?: Record<string, string>;
   internalReason?: string;
@@ -33,6 +34,7 @@ export function resolveRequestId(request?: Request): string {
 export class ApiError extends Error {
   public readonly code: ApiErrorCode;
   public readonly status: number;
+  public readonly reason?: string;
   public readonly fields?: ApiErrorFieldMap;
   public readonly headers?: Record<string, string>;
   public readonly internalReason?: string;
@@ -42,6 +44,7 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.code = options.code;
     this.status = options.status;
+    this.reason = options.reason;
     this.fields = options.fields;
     this.headers = options.headers;
     this.internalReason = options.internalReason;
@@ -63,11 +66,17 @@ export class ApiError extends Error {
   // Error Autentikasi 401
   static unauthenticated(
     message = 'Sesi autentikasi tidak valid atau telah berakhir.',
+    extras?: {
+      reason?: string;
+      headers?: Record<string, string>;
+    },
   ): ApiError {
     return new ApiError({
       code: 'UNAUTHENTICATED',
       status: 401,
       message,
+      ...(extras?.reason ? { reason: extras.reason } : {}),
+      ...(extras?.headers ? { headers: extras.headers } : {}),
     });
   }
 
@@ -196,6 +205,7 @@ export function toErrorResponse(
         code: error.code,
         message: error.message,
         requestId,
+        ...(error.reason ? { reason: error.reason } : {}),
         ...(error.fields && Object.keys(error.fields).length > 0
           ? { fields: error.fields }
           : {}),

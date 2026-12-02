@@ -60,6 +60,11 @@ export const RATE_LIMIT_POLICIES = {
     maxRequests: 20,
     windowMs: 60_000,
   },
+  AUTH_ACTIVITY: {
+    action: 'auth:activity',
+    maxRequests: 30,
+    windowMs: 60_000,
+  },
 } as const satisfies Record<string, RateLimitRule>;
 
 interface WindowEntry {

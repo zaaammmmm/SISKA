@@ -35,6 +35,7 @@ export interface ApiErrorBody {
   code: ApiErrorCode;
   message: string;
   requestId: string;
+  reason?: string;
   fields?: ApiErrorFieldMap;
 }
 
@@ -69,6 +70,22 @@ export interface SessionInfoResponse {
   remainingIdleSeconds: number | null;
   expiresAt: string | null;
   portalDashboardUrl: string;
+}
+
+export interface SessionActivityResponse {
+  active: boolean;
+  authSource: AuthSource;
+  idleTimeoutSeconds: number;
+  warningBeforeSeconds: number;
+  remainingIdleSeconds: number | null;
+  expiresAt: string;
+  centralSynced: boolean;
+}
+
+export interface BackchannelLogoutResponse {
+  status: 'processed' | 'already_processed';
+  idempotent: boolean;
+  revokedCount: number;
 }
 
 export interface SerializedSsoReconciliationItem {

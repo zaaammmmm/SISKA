@@ -18,7 +18,11 @@ export const GET = withAuthenticatedRoute(
     const page = await listReports(caller, query);
     return jsonSuccess(page, requestId, 200);
   },
-  { roles: ['reporter', 'admin'] },
+  {
+    roles: ['reporter', 'admin'],
+    sensitiveOperation: true,
+    countsAsUserActivity: true,
+  },
 );
 
 // POST /api/v1/reports
@@ -30,5 +34,9 @@ export const POST = withAuthenticatedRoute(
     const created = await createReport(caller, input, requestId);
     return jsonSuccess(created, requestId, 201);
   },
-  { roles: ['reporter'] },
+  {
+    roles: ['reporter'],
+    sensitiveOperation: true,
+    countsAsUserActivity: true,
+  },
 );

@@ -21,5 +21,9 @@ export const GET = withAuthenticatedRoute<MessageAttachmentRouteParams>(
     );
     return jsonSuccess(signed, requestId, 200);
   },
-  { roles: ['reporter', 'admin'] },
+  {
+    roles: ['reporter', 'admin'],
+    sensitiveOperation: true,
+    countsAsUserActivity: true,
+  },
 );

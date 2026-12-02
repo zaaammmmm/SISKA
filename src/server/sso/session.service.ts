@@ -4,6 +4,11 @@ import { getBasePath } from '@/lib/base-path';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase/admin';
 import { firestoreCollections, toIsoStringOrNull } from '@/lib/firebase/firestore';
 import { ApiError } from '@/server/errors/api-error';
+import { recordAuditEvent } from '@/server/services/audit.service';
+import {
+  assertInstitutionIdentityEligibleForSso,
+  isAnonymousSessionRecord,
+} from '@/server/sso/anonymous-isolation';
 import {
   SSO_COOKIE_NAMES,
   resolveMysukaSsoConfig,
@@ -260,6 +265,7 @@ export async function createSiskaSession(input: {
     revokeReason: null,
     rotatedFrom: input.rotatedFrom ?? null,
     firebaseBridgeBoundAt: null,
+    identityChannel: 'institution',
   };
 
   await firestoreCollections.siskaSessions().doc(sessionHash).create(session);
@@ -316,6 +322,7 @@ export async function verifySiskaSessionToken(
     now?: Date;
     config?: MysukaSsoConfig;
     touchActivity?: boolean;
+    requestId?: string;
   },
 ): Promise<VerifiedSiskaSession> {
   const trimmed = typeof rawToken === 'string' ? rawToken.trim() : '';
@@ -334,8 +341,20 @@ export async function verifySiskaSessionToken(
   }
 
   const session = snap.data() as SiskaSessionDocument;
+  if (isAnonymousSessionRecord(session)) {
+    throw ApiError.forbidden(
+      'Sesi anonim tidak dapat diproses melalui jalur sesi SSO.',
+    );
+  }
+
   if (session.revokedAt !== null && session.revokedAt !== undefined) {
-    throw ApiError.unauthenticated('Sesi autentikasi Anda telah berakhir atau dicabut.');
+    throw ApiError.unauthenticated(
+      'Sesi autentikasi Anda telah berakhir atau dicabut.',
+      {
+        reason: 'session_revoked',
+        headers: { 'X-Siska-Session-Status': 'session_revoked' },
+      },
+    );
   }
 
   const expiresAtMs = parseTimestampMs(session.expiresAt);
@@ -346,6 +365,10 @@ export async function verifySiskaSessionToken(
     });
     throw ApiError.unauthenticated(
       'Batas waktu maksimum sesi telah berakhir. Silakan masuk kembali.',
+      {
+        reason: 'session_absolute_expired',
+        headers: { 'X-Siska-Session-Status': 'session_absolute_expired' },
+      },
     );
   }
 
@@ -360,8 +383,20 @@ export async function verifySiskaSessionToken(
         revokeFirebaseTokens: Boolean(session.firebaseBridgeBoundAt),
         now,
       });
+      await recordAuditEvent({
+        actorUid: session.uid,
+        action: 'sso.session_idle_expired',
+        targetType: 'sso_session',
+        targetId: sessionHash,
+        requestId: options?.requestId ?? 'system:sso_idle',
+        occurredAt: now,
+      }).catch(() => undefined);
       throw ApiError.unauthenticated(
         'Sesi Anda telah berakhir karena tidak ada aktivitas.',
+        {
+          reason: 'session_idle_expired',
+          headers: { 'X-Siska-Session-Status': 'session_idle_expired' },
+        },
       );
     }
   }
@@ -376,6 +411,8 @@ export async function verifySiskaSessionToken(
   }
 
   const user = userSnap.data() as UserDocument;
+  assertInstitutionIdentityEligibleForSso(user);
+
   if (user.status === 'disabled') {
     await revokeSiskaSessionByHash(sessionHash, 'account_disabled', {
       revokeFirebaseTokens: true,
@@ -489,7 +526,9 @@ export async function revokeMysukaSessionsBySubject(input: {
 
   const targetDocs = snap.docs.filter((doc) => {
     const data = doc.data() as SiskaSessionDocument;
-    if (data.authSource !== 'mysuka') return false;
+    if (data.authSource !== 'mysuka' || isAnonymousSessionRecord(data)) {
+      return false;
+    }
     if (input.mysukaSid && data.mysukaSid !== input.mysukaSid) return false;
     return true;
   });
@@ -531,6 +570,35 @@ export async function revokeMysukaSessionsBySubject(input: {
   };
 }
 
+export async function touchSiskaSessionActivity(
+  sessionHash: string,
+  verified: VerifiedSiskaSession,
+  options?: { now?: Date; config?: MysukaSsoConfig },
+): Promise<{ lastActivityAt: Date; remainingIdleSeconds: number | null }> {
+  const cfg = options?.config ?? resolveMysukaSsoConfig();
+  const now = options?.now ?? new Date();
+
+  await firestoreCollections
+    .siskaSessions()
+    .doc(sessionHash)
+    .update({ lastActivityAt: now });
+
+  let remainingIdleSeconds: number | null = null;
+  if (verified.session.authSource === 'mysuka') {
+    const expiresAtMs = parseTimestampMs(verified.session.expiresAt);
+    const idleRemaining = Math.max(0, cfg.idleTimeoutSeconds);
+    const absRemaining = Number.isFinite(expiresAtMs)
+      ? Math.max(0, Math.floor((expiresAtMs - now.getTime()) / 1000))
+      : idleRemaining;
+    remainingIdleSeconds = Math.min(idleRemaining, absRemaining);
+  }
+
+  return {
+    lastActivityAt: now,
+    remainingIdleSeconds,
+  };
+}
+
 export async function markSessionFirebaseBridgeBound(
   sessionHash: string,
   now = new Date(),
@@ -541,24 +609,27 @@ export async function markSessionFirebaseBridgeBound(
     .update({ firebaseBridgeBoundAt: now });
 }
 
-export async function isSiskaSessionActiveByHash(
+export async function getActiveSiskaSessionByHash(
   sessionHash: string,
-  options?: { now?: Date; config?: MysukaSsoConfig },
-): Promise<boolean> {
+  options?: { now?: Date; config?: MysukaSsoConfig; requestId?: string },
+): Promise<{ sessionHash: string; session: SiskaSessionDocument } | null> {
   if (!/^[0-9a-f]{64}$/i.test(sessionHash)) {
-    return false;
+    return null;
   }
 
   const cfg = options?.config ?? resolveMysukaSsoConfig();
   const now = options?.now ?? new Date();
   const snap = await firestoreCollections.siskaSessions().doc(sessionHash).get();
   if (!snap.exists) {
-    return false;
+    return null;
   }
 
   const session = snap.data() as SiskaSessionDocument;
+  if (isAnonymousSessionRecord(session)) {
+    return null;
+  }
   if (session.revokedAt !== null && session.revokedAt !== undefined) {
-    return false;
+    return null;
   }
 
   const expiresAtMs = parseTimestampMs(session.expiresAt);
@@ -567,7 +638,7 @@ export async function isSiskaSessionActiveByHash(
       revokeFirebaseTokens: true,
       now,
     });
-    return false;
+    return null;
   }
 
   if (session.authSource === 'mysuka') {
@@ -580,9 +651,25 @@ export async function isSiskaSessionActiveByHash(
         revokeFirebaseTokens: true,
         now,
       });
-      return false;
+      await recordAuditEvent({
+        actorUid: session.uid,
+        action: 'sso.session_idle_expired',
+        targetType: 'sso_session',
+        targetId: sessionHash,
+        requestId: options?.requestId ?? 'system:sso_idle',
+        occurredAt: now,
+      }).catch(() => undefined);
+      return null;
     }
   }
 
-  return true;
+  return { sessionHash, session };
+}
+
+export async function isSiskaSessionActiveByHash(
+  sessionHash: string,
+  options?: { now?: Date; config?: MysukaSsoConfig },
+): Promise<boolean> {
+  const active = await getActiveSiskaSessionByHash(sessionHash, options);
+  return active !== null;
 }

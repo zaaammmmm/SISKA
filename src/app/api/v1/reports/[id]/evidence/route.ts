@@ -46,5 +46,9 @@ export const POST = withAuthenticatedRoute<ReportEvidenceRouteParams>(
     );
     return jsonSuccess(result, requestId, 201);
   },
-  { roles: ['reporter'] },
+  {
+    roles: ['reporter'],
+    sensitiveOperation: true,
+    countsAsUserActivity: true,
+  },
 );

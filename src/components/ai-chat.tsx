@@ -5,6 +5,7 @@ import { Bot, RefreshCw, Send } from "lucide-react";
 import { onAuthStateChanged } from "firebase/auth";
 import { SiskaApiClientError, askSiskaAiQuestion } from "@/lib/api-client";
 import { AI_UNAVAILABLE_MESSAGE, formatAiReply } from "@/lib/ai-reply";
+import { AI_CHAT_SESSION_STORAGE_PREFIX } from "@/lib/sso-storage-cleanup";
 import { auth } from "@/lib/firebase/client";
 
 type Message = {
@@ -31,7 +32,7 @@ const SUGGESTED_QUESTIONS = [
   "Bagaimana cara membuat pengaduan?",
   "Aku butuh nomor darurat yang bisa dihubungi secepatnya.",
 ];
-const SESSION_STORAGE_PREFIX = "siska-ai-chat:";
+const SESSION_STORAGE_PREFIX = AI_CHAT_SESSION_STORAGE_PREFIX;
 
 function isStoredMessage(value: unknown): value is Message {
   if (!value || typeof value !== "object") return false;

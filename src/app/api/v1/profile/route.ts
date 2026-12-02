@@ -21,7 +21,7 @@ export const GET = withAuthenticatedRoute(
     const profile = await getMyProfile(caller);
     return jsonSuccess(profile, requestId, 200);
   },
-  { roles: ['reporter', 'admin'] },
+  { roles: ['reporter', 'admin'], countsAsUserActivity: true },
 );
 
 // PATCH /api/v1/profile
@@ -45,7 +45,7 @@ export const PATCH = withAuthenticatedRoute(
     const updated = await updateMyProfile(caller, input, requestId);
     return jsonSuccess(updated, requestId, 200);
   },
-  { roles: ['reporter', 'admin'] },
+  { roles: ['reporter', 'admin'], countsAsUserActivity: true },
 );
 
 // POST /api/v1/profile

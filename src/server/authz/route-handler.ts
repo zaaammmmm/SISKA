@@ -2,10 +2,16 @@
 
 import type { NextRequest, NextResponse } from 'next/server';
 import {
+  ApiError,
   resolveRequestId,
   toErrorResponse,
   type ApiErrorBody,
 } from '@/server/errors/api-error';
+import { SSO_COOKIE_NAMES } from '@/server/sso/config';
+import {
+  clearSessionCookie,
+  readCookieFromRequest,
+} from '@/server/sso/session.service';
 import {
   verifyRequestAuth,
   type AuthenticatedCaller,
@@ -43,6 +49,22 @@ export interface RouteAuthOptions {
   countsAsUserActivity?: boolean;
 }
 
+function buildRouteErrorResponse(
+  error: unknown,
+  request: NextRequest,
+  requestId: string,
+): NextResponse<ApiErrorBody> {
+  const response = toErrorResponse(error, requestId);
+  if (
+    error instanceof ApiError &&
+    error.status === 401 &&
+    Boolean(readCookieFromRequest(request, SSO_COOKIE_NAMES.SESSION))
+  ) {
+    clearSessionCookie(response, { request });
+  }
+  return response;
+}
+
 // Rute Terautentikasi Penuh
 export function withAuthenticatedRoute<
   TParams = Record<string, string>,
@@ -62,6 +84,8 @@ export function withAuthenticatedRoute<
       const rawCaller = await verifyRequestAuth(request, {
         touchActivity: options.countsAsUserActivity !== false,
         enforceCsrf: true,
+        sensitiveOperation: Boolean(options.sensitiveOperation || options.adminOnly),
+        requestId,
       });
 
       let caller: AuthorizedCaller;
@@ -82,7 +106,7 @@ export function withAuthenticatedRoute<
         params: resolvedParams,
       });
     } catch (error) {
-      return toErrorResponse(error, requestId);
+      return buildRouteErrorResponse(error, request, requestId);
     }
   };
 }
@@ -105,6 +129,7 @@ export function withVerifiedTokenRoute<
       const caller = await verifyRequestAuth(request, {
         touchActivity: false,
         enforceCsrf: true,
+        requestId,
       });
       const resolvedParams = context?.params ? await context.params : ({} as TParams);
 
@@ -115,7 +140,7 @@ export function withVerifiedTokenRoute<
         params: resolvedParams,
       });
     } catch (error) {
-      return toErrorResponse(error, requestId);
+      return buildRouteErrorResponse(error, request, requestId);
     }
   };
 }
