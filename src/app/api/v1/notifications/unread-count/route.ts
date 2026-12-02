@@ -8,5 +8,5 @@ export const GET = withAuthenticatedRoute(
     const result = await getUnreadNotificationCount(caller);
     return jsonSuccess(result, requestId, 200);
   },
-  { roles: ['reporter', 'admin'] },
+  { roles: ['reporter', 'admin'], countsAsUserActivity: false },
 );

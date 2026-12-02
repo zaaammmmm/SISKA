@@ -2,12 +2,13 @@ import {
   withAuthenticatedRoute,
   withVerifiedTokenRoute,
 } from '@/server/authz/route-handler';
-import { jsonSuccess } from '@/server/errors/api-error';
+import { ApiError, jsonSuccess } from '@/server/errors/api-error';
 import {
   getMyProfile,
   provisionReporterProfile,
   updateMyProfile,
 } from '@/server/services/profile.service';
+import { resolveSsoRolloutFlags } from '@/server/sso/config';
 import {
   parseJsonObject,
   validateMultipartUpdateProfileInput,
@@ -50,6 +51,12 @@ export const PATCH = withAuthenticatedRoute(
 // POST /api/v1/profile
 export const POST = withVerifiedTokenRoute(
   async ({ request, requestId, caller }) => {
+    const rollout = resolveSsoRolloutFlags();
+    if (!rollout.allowLocalReporterRegistration) {
+      throw ApiError.forbidden(
+        'Registrasi akun mandiri dinonaktifkan. Silakan masuk melalui portal My-SUKA.',
+      );
+    }
     const rawBody = await parseJsonObject(request);
     const input = validateUpdateProfileInput(rawBody);
     const created = await provisionReporterProfile(caller, input, requestId);

@@ -9,13 +9,41 @@ let apps = [];
 const docStore = new Map();
 const storageObjects = new Map();
 const customClaimsStore = new Map();
+const authUsersStore = new Map();
+const revokedUids = new Set();
+let ssoUidCounter = 1;
 let simulateNextCommitFailure = false;
 
 export function resetMockFirebaseAdmin() {
   docStore.clear();
   storageObjects.clear();
   customClaimsStore.clear();
+  authUsersStore.clear();
+  revokedUids.clear();
+  ssoUidCounter = 1;
   simulateNextCommitFailure = false;
+}
+
+export function seedMockAuthUser(userRecord) {
+  authUsersStore.set(userRecord.uid, structuredClone(userRecord));
+}
+
+export function getMockAuthUser(uid) {
+  const user = authUsersStore.get(uid);
+  return user ? structuredClone(user) : null;
+}
+
+export function listMockAuthUsers() {
+  return Array.from(authUsersStore.values()).map((u) => structuredClone(u));
+}
+
+export function getMockCustomClaims(uid) {
+  const claims = customClaimsStore.get(uid);
+  return claims ? structuredClone(claims) : null;
+}
+
+export function getMockRevokedUids() {
+  return new Set(revokedUids);
 }
 
 export function setSimulateNextCommitFailure(flag) {
@@ -330,12 +358,78 @@ export function applicationDefault() {
 
 export function getAuth() {
   return {
-    async verifyIdToken(token) {
+    async verifyIdToken(token, checkRevoked = false) {
       const parsed = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
+      if (checkRevoked && parsed?.uid && revokedUids.has(parsed.uid)) {
+        const err = new Error('Firebase ID token has been revoked.');
+        err.code = 'auth/id-token-revoked';
+        throw err;
+      }
       return parsed;
     },
     async setCustomUserClaims(uid, claims) {
-      customClaimsStore.set(uid, claims);
+      customClaimsStore.set(uid, structuredClone(claims));
+      const existing = authUsersStore.get(uid);
+      if (existing) {
+        existing.customClaims = structuredClone(claims);
+      }
+    },
+    async createUser({ displayName = '', email = '', photoURL = null, disabled = false }) {
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      if (normalizedEmail) {
+        for (const existing of authUsersStore.values()) {
+          if (String(existing.email || '').trim().toLowerCase() === normalizedEmail) {
+            const err = new Error('The email address is already in use by another account.');
+            err.code = 'auth/email-already-exists';
+            throw err;
+          }
+        }
+      }
+      const uid = `mock_sso_uid_${String(ssoUidCounter++).padStart(4, '0')}`;
+      const record = {
+        uid,
+        displayName,
+        email: normalizedEmail || email,
+        photoURL: photoURL ?? null,
+        disabled: Boolean(disabled),
+        emailVerified: Boolean(normalizedEmail),
+        customClaims: {},
+      };
+      authUsersStore.set(uid, record);
+      return structuredClone(record);
+    },
+    async deleteUser(uid) {
+      authUsersStore.delete(uid);
+      customClaimsStore.delete(uid);
+    },
+    async getUser(uid) {
+      const found = authUsersStore.get(uid);
+      if (!found) {
+        const err = new Error(`No user record found for UID: ${uid}`);
+        err.code = 'auth/user-not-found';
+        throw err;
+      }
+      return structuredClone(found);
+    },
+    async getUserByEmail(email) {
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      for (const user of authUsersStore.values()) {
+        if (String(user.email || '').trim().toLowerCase() === normalizedEmail) {
+          return structuredClone(user);
+        }
+      }
+      const err = new Error(`No user record found for email: ${email}`);
+      err.code = 'auth/user-not-found';
+      throw err;
+    },
+    async revokeRefreshTokens(uid) {
+      revokedUids.add(uid);
+    },
+    async createCustomToken(uid, developerClaims = {}) {
+      return Buffer.from(
+        JSON.stringify({ uid, claims: developerClaims, customToken: true }),
+        'utf8',
+      ).toString('base64url');
     },
   };
 }

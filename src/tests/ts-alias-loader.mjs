@@ -44,6 +44,13 @@ function resolveCandidateFile(basePath) {
 const nextServerShimUrl =
   'data:text/javascript,' +
   encodeURIComponent(`
+export class NextRequest extends Request {
+  constructor(input, init) {
+    super(input, init);
+    this.nextUrl = new URL(this.url);
+  }
+}
+
 export class NextResponse extends Response {
   static json(body, init = {}) {
     const headers = new Headers(init.headers || {});
@@ -54,6 +61,12 @@ export class NextResponse extends Response {
       ...init,
       headers,
     });
+  }
+  static redirect(url, init = 302) {
+    const status = typeof init === 'number' ? init : (init?.status ?? 302);
+    const headers = new Headers(typeof init === 'object' && init?.headers ? init.headers : {});
+    headers.set('location', String(url));
+    return new NextResponse(null, { status, headers });
   }
 }
 `);

@@ -1,15 +1,31 @@
-// Verifikasi Token Firebase
+// Verifikasi Token Firebase & Sesi Server SISKA
 
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase/admin';
 import { ApiError } from '@/server/errors/api-error';
-import { USER_ROLES, type UserRole } from '@/types/domain';
+import { SSO_COOKIE_NAMES } from '@/server/sso/config';
+import { assertValidCsrfRequest } from '@/server/sso/csrf';
+import {
+  isSiskaSessionActiveByHash,
+  readCookieFromRequest,
+  verifySiskaSessionToken,
+} from '@/server/sso/session.service';
+import {
+  USER_ROLES,
+  type AuthSource,
+  type UserDocument,
+  type UserRole,
+} from '@/types/domain';
 
 export interface AuthenticatedCaller {
   uid: string;
   email: string | null;
   role: UserRole | null;
   claimVerified: boolean;
+  authSource?: AuthSource;
+  sessionId?: string | null;
+  mysukaUserId?: string | null;
+  authMethod?: 'session_cookie' | 'bearer_token';
 }
 
 function isValidRole(value: unknown): value is UserRole {
@@ -31,7 +47,7 @@ export function extractBearerToken(request: Request): string {
   return match[1];
 }
 
-// Verifikasi Identitas Pemanggil
+// Verifikasi Identitas Pemanggil via Firebase Bearer Token
 export async function verifyBearerToken(request: Request): Promise<AuthenticatedCaller> {
   const rawToken = extractBearerToken(request);
 
@@ -42,31 +58,62 @@ export async function verifyBearerToken(request: Request): Promise<Authenticated
     throw ApiError.unauthenticated('Token autentikasi tidak valid, telah kedaluwarsa, atau telah dicabut.');
   }
 
+  // Jika token berasal dari Firebase bridge terikat sesi SSO, wajib pastikan sesi server masih aktif
+  const siskaSid =
+    typeof decoded.siskaSid === 'string' && decoded.siskaSid.trim().length > 0
+      ? decoded.siskaSid.trim()
+      : null;
+  if (siskaSid) {
+    const bridgeSessionActive = await isSiskaSessionActiveByHash(siskaSid);
+    if (!bridgeSessionActive) {
+      throw ApiError.unauthenticated(
+        'Sesi bridge autentikasi telah berakhir atau dicabut.',
+      );
+    }
+  }
+
+  let userDoc: UserDocument | null = null;
+  try {
+    const userSnap = await getAdminDb().collection('users').doc(decoded.uid).get();
+    if (userSnap.exists) {
+      userDoc = userSnap.data() as UserDocument;
+    }
+  } catch {
+    // Abaikan kegagalan baca tambahan jika tidak tersedia
+  }
+
+  if (userDoc?.status === 'disabled') {
+    throw ApiError.forbidden(
+      'Akun SISKA Anda sedang dinonaktifkan. Hubungi administrator.',
+    );
+  }
+
   const claimRole = decoded.role;
   if (isValidRole(claimRole)) {
     return {
       uid: decoded.uid,
-      email: decoded.email ?? null,
+      email: decoded.email ?? userDoc?.email ?? null,
       role: claimRole,
       claimVerified: true,
+      ...(userDoc?.authSource ? { authSource: userDoc.authSource } : {}),
+      ...(userDoc?.mysukaUserId ? { mysukaUserId: userDoc.mysukaUserId } : {}),
+      ...(siskaSid ? { sessionId: siskaSid } : {}),
+      authMethod: 'bearer_token',
     };
   }
 
   // Fallback Profil Reporter
-  try {
-    const userSnap = await getAdminDb().collection('users').doc(decoded.uid).get();
-    const profileRole = userSnap.exists ? userSnap.data()?.role : null;
-
-    if (profileRole === 'reporter') {
-      return {
-        uid: decoded.uid,
-        email: decoded.email ?? null,
-        role: 'reporter',
-        claimVerified: false,
-      };
-    }
-  } catch {
-    // Abaikan kegagalan baca
+  if (userDoc?.role === 'reporter') {
+    return {
+      uid: decoded.uid,
+      email: decoded.email ?? userDoc.email ?? null,
+      role: 'reporter',
+      claimVerified: false,
+      ...(userDoc.authSource ? { authSource: userDoc.authSource } : {}),
+      ...(userDoc.mysukaUserId ? { mysukaUserId: userDoc.mysukaUserId } : {}),
+      ...(siskaSid ? { sessionId: siskaSid } : {}),
+      authMethod: 'bearer_token',
+    };
   }
 
   return {
@@ -74,20 +121,59 @@ export async function verifyBearerToken(request: Request): Promise<Authenticated
     email: decoded.email ?? null,
     role: null,
     claimVerified: false,
+    ...(siskaSid ? { sessionId: siskaSid } : {}),
+    authMethod: 'bearer_token',
   };
 }
 
-// Verifikasi Token Opsional
+// Verifikasi Terpadu (Prioritas Server-Side Session Cookie, Fallback Bearer Token)
+export async function verifyRequestAuth(
+  request: Request,
+  options?: { touchActivity?: boolean; enforceCsrf?: boolean },
+): Promise<AuthenticatedCaller> {
+  const sessionCookie = readCookieFromRequest(request, SSO_COOKIE_NAMES.SESSION);
+
+  if (sessionCookie) {
+    if (options?.enforceCsrf !== false) {
+      assertValidCsrfRequest(request);
+    }
+
+    const verified = await verifySiskaSessionToken(sessionCookie, {
+      touchActivity: options?.touchActivity ?? false,
+    });
+
+    return {
+      uid: verified.session.uid,
+      email: verified.user.email ?? null,
+      role: verified.role,
+      claimVerified: true,
+      authSource: verified.session.authSource,
+      sessionId: verified.sessionHash,
+      mysukaUserId: verified.session.mysukaUserId,
+      authMethod: 'session_cookie',
+    };
+  }
+
+  return verifyBearerToken(request);
+}
+
+// Verifikasi Token/Sesi Opsional
 export async function tryVerifyBearerToken(
   request: Request,
 ): Promise<AuthenticatedCaller | null> {
-  const authHeader =
-    request.headers.get('authorization') || request.headers.get('Authorization');
-  if (!authHeader) {
+  const hasCookie = Boolean(readCookieFromRequest(request, SSO_COOKIE_NAMES.SESSION));
+  const hasAuthHeader = Boolean(
+    request.headers.get('authorization') || request.headers.get('Authorization'),
+  );
+  if (!hasCookie && !hasAuthHeader) {
     return null;
   }
+
   try {
-    return await verifyBearerToken(request);
+    return await verifyRequestAuth(request, {
+      touchActivity: false,
+      enforceCsrf: false,
+    });
   } catch {
     return null;
   }

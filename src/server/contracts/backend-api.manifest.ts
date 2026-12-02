@@ -6,7 +6,11 @@ export interface BackendEndpointDescriptor {
   id: string;
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   path: string;
-  allowedRoles: readonly UserRole[] | 'public_readiness';
+  allowedRoles:
+    | readonly UserRole[]
+    | 'public_readiness'
+    | 'public_sso_flow'
+    | 'authenticated_session';
   ownershipRule: string;
   rateLimitPolicy: string | null;
   description: string;
@@ -372,5 +376,79 @@ export const BACKEND_API_MANIFEST: readonly BackendEndpointDescriptor[] = [
     ownershipRule: 'Admin only; mengirimkan notifikasi serentak ke seluruh pelapor/pengguna',
     rateLimitPolicy: 'ADMIN_MUTATION',
     description: 'Mengirimkan notifikasi serentak (broadcast) ke seluruh pelapor atau seluruh pengguna.',
+  },
+
+  // Autentikasi & Integrasi My-SUKA SSO v1.1.0
+  {
+    id: 'auth.sso.launch',
+    method: 'GET',
+    path: '/api/v1/auth/sso/launch',
+    allowedRoles: 'public_sso_flow',
+    ownershipRule: 'Membuat transaksi PKCE S256 + state terikat browser lalu mengarahkan ke launch My-SUKA',
+    rateLimitPolicy: 'SSO_LAUNCH',
+    description: 'Memulai alur Authorization Code + PKCE S256 menuju My-SUKA IdP.',
+  },
+  {
+    id: 'auth.sso.callback',
+    method: 'GET',
+    path: '/sso-callback',
+    allowedRoles: 'public_sso_flow',
+    ownershipRule: 'Validasi state/browser binding, exchange backend-to-backend, verifikasi RS256/JWKS & jti, JIT mapping, lalu set cookie siska_session',
+    rateLimitPolicy: 'SSO_CALLBACK',
+    description: 'Endpoint callback kanonis `/siska/sso-callback` untuk menyelesaikan login SSO My-SUKA.',
+  },
+  {
+    id: 'auth.session.info',
+    method: 'GET',
+    path: '/api/v1/auth/session',
+    allowedRoles: 'authenticated_session',
+    ownershipRule: 'Membaca sesi server-side dari cookie HttpOnly tanpa memperpanjang idle timer',
+    rateLimitPolicy: null,
+    description: 'Mengembalikan status autentikasi, authSource (`mysuka`/`local`), profil, dan metadata idle timeout.',
+  },
+  {
+    id: 'auth.local.session',
+    method: 'POST',
+    path: '/api/v1/auth/local/session',
+    allowedRoles: ['admin', 'reporter'],
+    ownershipRule: 'Khusus akun operasional lokal (`admin`) atau reporter saat rollout flag mengizinkan; akun `mysuka` dilarang bypass IdP',
+    rateLimitPolicy: 'LOCAL_LOGIN',
+    description: 'Menerbitkan cookie sesi lokal server-side (`authSource=local`) setelah login Firebase operasional.',
+  },
+  {
+    id: 'auth.local.logout',
+    method: 'POST',
+    path: '/api/v1/auth/local/logout',
+    allowedRoles: 'authenticated_session',
+    ownershipRule: 'Hanya mencabut sesi `authSource=local`; menolak 403 bila dipanggil pada sesi `authSource=mysuka`',
+    rateLimitPolicy: null,
+    description: 'Mengakhiri sesi lokal akun operasional beserta refresh token Firebase tanpa menyentuh sesi My-SUKA.',
+  },
+  {
+    id: 'auth.firebaseBridge',
+    method: 'POST',
+    path: '/api/v1/auth/firebase-bridge',
+    allowedRoles: ['reporter', 'admin'],
+    ownershipRule: 'Membutuhkan cookie `siska_session` aktif + CSRF; menerbitkan Firebase Custom Token terikat `siskaSid` untuk realtime chat',
+    rateLimitPolicy: 'FIREBASE_BRIDGE',
+    description: 'Bridge terkontrol untuk mengotorisasi Firebase Client SDK (`onSnapshot` chat) secara terikat ke sesi server.',
+  },
+  {
+    id: 'admin.sso.reconciliation.list',
+    method: 'GET',
+    path: '/api/v1/admin/sso/reconciliation',
+    allowedRoles: ['admin'],
+    ownershipRule: 'Admin only; daftar antrean konflik email SSO yang ditahan untuk rekonsiliasi manual',
+    rateLimitPolicy: null,
+    description: 'Mengambil daftar antrean rekonsiliasi akun My-SUKA SSO dengan akun SISKA existing.',
+  },
+  {
+    id: 'admin.sso.reconciliation.link',
+    method: 'POST',
+    path: '/api/v1/admin/sso/reconciliation/{id}/link',
+    allowedRoles: ['admin'],
+    ownershipRule: 'Admin only; menautkan 1-to-1 `mysukaUserId` ke `targetUid` secara atomik tanpa menimpa role lokal',
+    rateLimitPolicy: 'ADMIN_MUTATION',
+    description: 'Menautkan akun SISKA existing dengan identitas `sub` My-SUKA secara teraudit.',
   },
 ] as const;

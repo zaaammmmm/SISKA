@@ -7,7 +7,7 @@ import {
   type ApiErrorBody,
 } from '@/server/errors/api-error';
 import {
-  verifyBearerToken,
+  verifyRequestAuth,
   type AuthenticatedCaller,
 } from '@/server/authz/verify-token';
 import {
@@ -39,6 +39,8 @@ export interface RawAuthRouteContext<TParams = Record<string, string>> {
 export interface RouteAuthOptions {
   roles?: readonly UserRole[];
   adminOnly?: boolean;
+  sensitiveOperation?: boolean;
+  countsAsUserActivity?: boolean;
 }
 
 // Rute Terautentikasi Penuh
@@ -57,7 +59,10 @@ export function withAuthenticatedRoute<
   ): Promise<NextResponse<TResponse | ApiErrorBody>> => {
     const requestId = resolveRequestId(request);
     try {
-      const rawCaller = await verifyBearerToken(request);
+      const rawCaller = await verifyRequestAuth(request, {
+        touchActivity: options.countsAsUserActivity !== false,
+        enforceCsrf: true,
+      });
 
       let caller: AuthorizedCaller;
       if (options.adminOnly) {
@@ -97,7 +102,10 @@ export function withVerifiedTokenRoute<
   ): Promise<NextResponse<TResponse | ApiErrorBody>> => {
     const requestId = resolveRequestId(request);
     try {
-      const caller = await verifyBearerToken(request);
+      const caller = await verifyRequestAuth(request, {
+        touchActivity: false,
+        enforceCsrf: true,
+      });
       const resolvedParams = context?.params ? await context.params : ({} as TParams);
 
       return await handler({

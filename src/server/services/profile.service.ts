@@ -28,7 +28,12 @@ import {
 import { extensionForEvidenceType } from '@/server/validators/evidence.validator';
 import type { UpdateProfileInput } from '@/server/validators/profile.validator';
 import type { SerializedUserProfile } from '@/types/api';
-import type { UserDocument, UserRole } from '@/types/domain';
+import type {
+  AuthSource,
+  UserAccountStatus,
+  UserDocument,
+  UserRole,
+} from '@/types/domain';
 
 export type { SerializedUserProfile };
 
@@ -54,11 +59,20 @@ function resolveAvatarUrl(data: DocumentData): string | null | undefined {
 }
 
 // Serialisasi Dokumen Pengguna
-function serializeUserDoc(
+export function serializeUserDoc(
   uid: string,
   data: DocumentData,
 ): SerializedUserProfile {
   const resolvedPhotoUrl = resolveAvatarUrl(data);
+  const authSource =
+    data.authSource === 'mysuka' || data.authSource === 'local'
+      ? (data.authSource as AuthSource)
+      : undefined;
+  const status =
+    data.status === 'active' || data.status === 'disabled'
+      ? (data.status as UserAccountStatus)
+      : undefined;
+
   return {
     uid: String(data.uid ?? uid),
     displayName: String(data.displayName ?? ''),
@@ -67,6 +81,13 @@ function serializeUserDoc(
     createdAt: toIsoDateString(data.createdAt),
     updatedAt: toIsoDateString(data.updatedAt),
     ...(resolvedPhotoUrl !== undefined ? { photoUrl: resolvedPhotoUrl } : {}),
+    ...(authSource !== undefined ? { authSource } : {}),
+    ...(status !== undefined ? { status } : {}),
+    ...(data.nimNip !== undefined ? { nimNip: data.nimNip ?? null } : {}),
+    ...(data.faculty !== undefined ? { faculty: data.faculty ?? null } : {}),
+    ...(data.department !== undefined
+      ? { department: data.department ?? null }
+      : {}),
   };
 }
 

@@ -9,6 +9,7 @@ export * as AuditService from '@/server/services/audit.service';
 export * as ProfileService from '@/server/services/profile.service';
 export * as EducationService from '@/server/services/education.service';
 export * as NotificationService from '@/server/services/notification.service';
+export * as SsoIdentityService from '@/server/services/sso-identity.service';
 
 export {
   createReport,
@@ -52,7 +53,16 @@ export {
   getMyProfile,
   updateMyProfile,
   provisionReporterProfile,
+  serializeUserDoc,
 } from '@/server/services/profile.service';
+
+export {
+  SsoReconciliationRequiredError,
+  resolveOrProvisionMysukaUser,
+  listSsoReconciliations,
+  validateLinkSsoReconciliationInput,
+  linkSsoReconciliationAccount,
+} from '@/server/services/sso-identity.service';
 
 export {
   recordAuditEvent,

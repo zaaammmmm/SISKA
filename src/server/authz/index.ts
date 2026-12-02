@@ -3,6 +3,8 @@
 export {
   type AuthenticatedCaller,
   verifyBearerToken,
+  verifyRequestAuth,
+  tryVerifyBearerToken,
 } from '@/server/authz/verify-token';
 
 export {

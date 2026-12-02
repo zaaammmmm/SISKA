@@ -1,0 +1,79 @@
+import { NextRequest } from 'next/server';
+import { toIsoDateString } from '@/lib/firebase/firestore';
+import {
+  ApiError,
+  jsonSuccess,
+  resolveRequestId,
+  toErrorResponse,
+} from '@/server/errors/api-error';
+import { serializeUserDoc } from '@/server/services/profile.service';
+import {
+  SSO_COOKIE_NAMES,
+  resolveMysukaSsoConfig,
+} from '@/server/sso/config';
+import {
+  clearSessionCookie,
+  readCookieFromRequest,
+  verifySiskaSessionToken,
+} from '@/server/sso/session.service';
+import type { SessionInfoResponse } from '@/types/api';
+
+// GET /api/v1/auth/session
+export async function GET(request: NextRequest) {
+  const requestId = resolveRequestId(request);
+  const cfg = resolveMysukaSsoConfig();
+
+  const buildUnauthenticatedPayload = (): SessionInfoResponse => ({
+    authenticated: false,
+    authSource: null,
+    profile: null,
+    idleTimeoutSeconds: cfg.idleTimeoutSeconds,
+    warningBeforeSeconds: cfg.idleWarningSeconds,
+    remainingIdleSeconds: null,
+    expiresAt: null,
+    portalDashboardUrl: cfg.portalDashboardUrl,
+  });
+
+  const rawCookie = readCookieFromRequest(request, SSO_COOKIE_NAMES.SESSION);
+  if (!rawCookie) {
+    return jsonSuccess(buildUnauthenticatedPayload(), requestId, 200);
+  }
+
+  try {
+    const verified = await verifySiskaSessionToken(rawCookie, {
+      touchActivity: false,
+      config: cfg,
+    });
+
+    const profile = serializeUserDoc(verified.session.uid, {
+      ...verified.user,
+      role: verified.role,
+      authSource: verified.session.authSource,
+    });
+
+    return jsonSuccess<SessionInfoResponse>(
+      {
+        authenticated: true,
+        authSource: verified.session.authSource,
+        profile,
+        idleTimeoutSeconds: cfg.idleTimeoutSeconds,
+        warningBeforeSeconds: cfg.idleWarningSeconds,
+        remainingIdleSeconds: verified.remainingIdleSeconds,
+        expiresAt: toIsoDateString(verified.session.expiresAt),
+        portalDashboardUrl: cfg.portalDashboardUrl,
+      },
+      requestId,
+      200,
+    );
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 401 || error.status === 403)
+    ) {
+      const response = jsonSuccess(buildUnauthenticatedPayload(), requestId, 200);
+      clearSessionCookie(response, { request });
+      return response;
+    }
+    return toErrorResponse(error, requestId);
+  }
+}

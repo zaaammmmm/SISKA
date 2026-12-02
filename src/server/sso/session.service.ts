@@ -1,0 +1,551 @@
+// Layanan Sesi Lokal Server-Side & Manajemen Cookie SISKA
+
+import { getBasePath } from '@/lib/base-path';
+import { getAdminAuth, getAdminDb } from '@/lib/firebase/admin';
+import { firestoreCollections, toIsoStringOrNull } from '@/lib/firebase/firestore';
+import { ApiError } from '@/server/errors/api-error';
+import {
+  SSO_COOKIE_NAMES,
+  resolveMysukaSsoConfig,
+  type MysukaSsoConfig,
+} from '@/server/sso/config';
+import {
+  generateSecureRandomToken,
+  sha256Hex,
+} from '@/server/sso/transaction.service';
+import type {
+  AuthSource,
+  SiskaSessionDocument,
+  UserDocument,
+  UserRole,
+} from '@/types/domain';
+
+if (typeof window !== 'undefined') {
+  throw new Error(
+    '[SISKA Security Violation] src/server/sso/session.service.ts tidak boleh diimpor di sisi browser/client.',
+  );
+}
+
+const OPAQUE_SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,256}$/;
+
+export interface CreatedSiskaSession {
+  rawToken: string;
+  sessionHash: string;
+  session: SiskaSessionDocument;
+  maxAgeSeconds: number;
+}
+
+export interface VerifiedSiskaSession {
+  sessionHash: string;
+  session: SiskaSessionDocument;
+  user: UserDocument;
+  role: UserRole;
+  remainingIdleSeconds: number | null;
+}
+
+function parseTimestampMs(value: unknown): number {
+  const iso = toIsoStringOrNull(value);
+  if (!iso) {
+    return Number.NaN;
+  }
+  return new Date(iso).getTime();
+}
+
+// ── Utilitas Cookie HTTP ───────────────────────────────────────────────────
+
+export function parseCookieHeader(
+  cookieHeader: string | null,
+): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) {
+    return result;
+  }
+
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const rawKey = part.slice(0, eqIdx).trim();
+    const rawVal = part.slice(eqIdx + 1).trim();
+    if (!rawKey) continue;
+    try {
+      result[rawKey] = decodeURIComponent(rawVal);
+    } catch {
+      result[rawKey] = rawVal;
+    }
+  }
+
+  return result;
+}
+
+export function readCookieFromRequest(
+  request: Request,
+  cookieName: string,
+): string | null {
+  const cookies = parseCookieHeader(request.headers.get('cookie'));
+  const value = cookies[cookieName];
+  return typeof value === 'string' && value.trim().length > 0
+    ? value.trim()
+    : null;
+}
+
+export function resolveCookiePath(): string {
+  const bp = getBasePath();
+  return bp || '/';
+}
+
+export function shouldUseSecureCookie(request?: Request): boolean {
+  if (process.env.NODE_ENV === 'production') {
+    return true;
+  }
+  if (!request) {
+    return false;
+  }
+  const forwardedProto = request.headers
+    .get('x-forwarded-proto')
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedProto === 'https') {
+    return true;
+  }
+  try {
+    return new URL(request.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function serializeHttpOnlyCookie(
+  name: string,
+  value: string,
+  options: {
+    maxAgeSeconds: number;
+    expiresAt?: Date;
+    path: string;
+    secure: boolean;
+    sameSite?: 'Lax' | 'Strict' | 'None';
+  },
+): string {
+  const safeMaxAge = Math.max(0, Math.floor(options.maxAgeSeconds));
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    `Path=${options.path}`,
+    `Max-Age=${safeMaxAge}`,
+    'HttpOnly',
+    `SameSite=${options.sameSite ?? 'Lax'}`,
+  ];
+  if (options.expiresAt) {
+    parts.push(`Expires=${options.expiresAt.toUTCString()}`);
+  }
+  if (options.secure) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function appendSessionCookie(
+  response: Response,
+  rawToken: string,
+  options: { maxAgeSeconds: number; request?: Request },
+): void {
+  response.headers.append(
+    'Set-Cookie',
+    serializeHttpOnlyCookie(SSO_COOKIE_NAMES.SESSION, rawToken, {
+      maxAgeSeconds: options.maxAgeSeconds,
+      path: resolveCookiePath(),
+      secure: shouldUseSecureCookie(options.request),
+      sameSite: 'Lax',
+    }),
+  );
+}
+
+export function clearSessionCookie(
+  response: Response,
+  options?: { request?: Request },
+): void {
+  response.headers.append(
+    'Set-Cookie',
+    serializeHttpOnlyCookie(SSO_COOKIE_NAMES.SESSION, '', {
+      maxAgeSeconds: 0,
+      expiresAt: new Date(0),
+      path: resolveCookiePath(),
+      secure: shouldUseSecureCookie(options?.request),
+      sameSite: 'Lax',
+    }),
+  );
+}
+
+export function appendTransactionCookie(
+  response: Response,
+  bindingToken: string,
+  options: { maxAgeSeconds: number; request?: Request },
+): void {
+  response.headers.append(
+    'Set-Cookie',
+    serializeHttpOnlyCookie(SSO_COOKIE_NAMES.TRANSACTION, bindingToken, {
+      maxAgeSeconds: options.maxAgeSeconds,
+      path: resolveCookiePath(),
+      secure: shouldUseSecureCookie(options.request),
+      sameSite: 'Lax',
+    }),
+  );
+}
+
+export function clearTransactionCookie(
+  response: Response,
+  options?: { request?: Request },
+): void {
+  response.headers.append(
+    'Set-Cookie',
+    serializeHttpOnlyCookie(SSO_COOKIE_NAMES.TRANSACTION, '', {
+      maxAgeSeconds: 0,
+      expiresAt: new Date(0),
+      path: resolveCookiePath(),
+      secure: shouldUseSecureCookie(options?.request),
+      sameSite: 'Lax',
+    }),
+  );
+}
+
+// ── Siklus Hidup Sesi Server-Side (siskaSessions) ──────────────────────────
+
+export async function createSiskaSession(input: {
+  uid: string;
+  role: UserRole;
+  authSource: AuthSource;
+  mysukaUserId?: string | null;
+  mysukaSid?: string | null;
+  rotatedFrom?: string | null;
+  now?: Date;
+  config?: MysukaSsoConfig;
+}): Promise<CreatedSiskaSession> {
+  const cfg = input.config ?? resolveMysukaSsoConfig();
+  const now = input.now ?? new Date();
+  const rawToken = generateSecureRandomToken(32);
+  const sessionHash = sha256Hex(rawToken);
+  const maxAgeSeconds = cfg.absoluteLifetimeSeconds;
+  const expiresAt = new Date(now.getTime() + maxAgeSeconds * 1000);
+
+  const session: SiskaSessionDocument = {
+    sessionHash,
+    uid: input.uid,
+    role: input.role,
+    authSource: input.authSource,
+    mysukaUserId:
+      input.authSource === 'mysuka' ? (input.mysukaUserId ?? null) : null,
+    mysukaSid: input.authSource === 'mysuka' ? (input.mysukaSid ?? null) : null,
+    createdAt: now,
+    expiresAt,
+    lastActivityAt: now,
+    lastCentralCheckAt: input.authSource === 'mysuka' ? now : null,
+    centralActivitySyncedAt: input.authSource === 'mysuka' ? now : null,
+    revokedAt: null,
+    revokeReason: null,
+    rotatedFrom: input.rotatedFrom ?? null,
+    firebaseBridgeBoundAt: null,
+  };
+
+  await firestoreCollections.siskaSessions().doc(sessionHash).create(session);
+
+  return {
+    rawToken,
+    sessionHash,
+    session,
+    maxAgeSeconds,
+  };
+}
+
+export async function revokeSiskaSessionByHash(
+  sessionHash: string,
+  reason: string,
+  options?: { revokeFirebaseTokens?: boolean; now?: Date },
+): Promise<{ revoked: boolean; uid: string | null }> {
+  const now = options?.now ?? new Date();
+  const ref = firestoreCollections.siskaSessions().doc(sessionHash);
+  const snap = await ref.get();
+
+  if (!snap.exists) {
+    return { revoked: false, uid: null };
+  }
+
+  const data = snap.data() as SiskaSessionDocument;
+  const newlyRevoked = data.revokedAt === null || data.revokedAt === undefined;
+
+  if (newlyRevoked) {
+    await ref.update({
+      revokedAt: now,
+      revokeReason: reason,
+    });
+  }
+
+  if (
+    data.uid &&
+    (options?.revokeFirebaseTokens || Boolean(data.firebaseBridgeBoundAt))
+  ) {
+    await getAdminAuth()
+      .revokeRefreshTokens(data.uid)
+      .catch(() => undefined);
+  }
+
+  return {
+    revoked: newlyRevoked,
+    uid: data.uid ?? null,
+  };
+}
+
+export async function verifySiskaSessionToken(
+  rawToken: string,
+  options?: {
+    now?: Date;
+    config?: MysukaSsoConfig;
+    touchActivity?: boolean;
+  },
+): Promise<VerifiedSiskaSession> {
+  const trimmed = typeof rawToken === 'string' ? rawToken.trim() : '';
+  if (!OPAQUE_SESSION_TOKEN_PATTERN.test(trimmed)) {
+    throw ApiError.unauthenticated('Token sesi tidak valid atau tidak ditemukan.');
+  }
+
+  const cfg = options?.config ?? resolveMysukaSsoConfig();
+  const now = options?.now ?? new Date();
+  const sessionHash = sha256Hex(trimmed);
+  const sessionRef = firestoreCollections.siskaSessions().doc(sessionHash);
+  const snap = await sessionRef.get();
+
+  if (!snap.exists) {
+    throw ApiError.unauthenticated('Sesi autentikasi tidak ditemukan atau telah berakhir.');
+  }
+
+  const session = snap.data() as SiskaSessionDocument;
+  if (session.revokedAt !== null && session.revokedAt !== undefined) {
+    throw ApiError.unauthenticated('Sesi autentikasi Anda telah berakhir atau dicabut.');
+  }
+
+  const expiresAtMs = parseTimestampMs(session.expiresAt);
+  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= now.getTime()) {
+    await revokeSiskaSessionByHash(sessionHash, 'absolute_expired', {
+      revokeFirebaseTokens: Boolean(session.firebaseBridgeBoundAt),
+      now,
+    });
+    throw ApiError.unauthenticated(
+      'Batas waktu maksimum sesi telah berakhir. Silakan masuk kembali.',
+    );
+  }
+
+  const lastActivityMs = parseTimestampMs(session.lastActivityAt);
+  if (session.authSource === 'mysuka') {
+    const idleWindowMs = cfg.idleTimeoutSeconds * 1000;
+    if (
+      !Number.isFinite(lastActivityMs) ||
+      now.getTime() - lastActivityMs >= idleWindowMs
+    ) {
+      await revokeSiskaSessionByHash(sessionHash, 'idle_timeout', {
+        revokeFirebaseTokens: Boolean(session.firebaseBridgeBoundAt),
+        now,
+      });
+      throw ApiError.unauthenticated(
+        'Sesi Anda telah berakhir karena tidak ada aktivitas.',
+      );
+    }
+  }
+
+  const userSnap = await firestoreCollections.users().doc(session.uid).get();
+  if (!userSnap.exists) {
+    await revokeSiskaSessionByHash(sessionHash, 'user_missing', {
+      revokeFirebaseTokens: Boolean(session.firebaseBridgeBoundAt),
+      now,
+    });
+    throw ApiError.unauthenticated('Akun pengguna sesi tidak ditemukan.');
+  }
+
+  const user = userSnap.data() as UserDocument;
+  if (user.status === 'disabled') {
+    await revokeSiskaSessionByHash(sessionHash, 'account_disabled', {
+      revokeFirebaseTokens: true,
+      now,
+    });
+    throw ApiError.forbidden(
+      'Akun SISKA Anda sedang dinonaktifkan. Hubungi administrator.',
+    );
+  }
+
+  const effectiveRole: UserRole = user.role ?? session.role;
+  let effectiveLastActivityMs = lastActivityMs;
+
+  if (options?.touchActivity === true) {
+    await sessionRef.update({ lastActivityAt: now });
+    effectiveLastActivityMs = now.getTime();
+  }
+
+  let remainingIdleSeconds: number | null = null;
+  if (session.authSource === 'mysuka') {
+    const idleRemaining = Math.max(
+      0,
+      Math.floor(
+        (effectiveLastActivityMs + cfg.idleTimeoutSeconds * 1000 - now.getTime()) /
+          1000,
+      ),
+    );
+    const absRemaining = Math.max(
+      0,
+      Math.floor((expiresAtMs - now.getTime()) / 1000),
+    );
+    remainingIdleSeconds = Math.min(idleRemaining, absRemaining);
+  }
+
+  return {
+    sessionHash,
+    session: {
+      ...session,
+      role: effectiveRole,
+      ...(options?.touchActivity ? { lastActivityAt: now } : {}),
+    },
+    user,
+    role: effectiveRole,
+    remainingIdleSeconds,
+  };
+}
+
+export async function rotateSiskaSession(
+  rawToken: string,
+  options?: { now?: Date; config?: MysukaSsoConfig },
+): Promise<CreatedSiskaSession> {
+  const now = options?.now ?? new Date();
+  const verified = await verifySiskaSessionToken(rawToken, {
+    now,
+    config: options?.config,
+    touchActivity: false,
+  });
+
+  const created = await createSiskaSession({
+    uid: verified.session.uid,
+    role: verified.role,
+    authSource: verified.session.authSource,
+    mysukaUserId: verified.session.mysukaUserId,
+    mysukaSid: verified.session.mysukaSid,
+    rotatedFrom: verified.sessionHash,
+    now,
+    config: options?.config,
+  });
+
+  await revokeSiskaSessionByHash(verified.sessionHash, 'rotated', {
+    revokeFirebaseTokens: false,
+    now,
+  });
+
+  return created;
+}
+
+// Cabut Sesi SSO My-SUKA Berdasarkan `sub` (dan Opsional `sid`) — Tidak Menyentuh Sesi `local`
+export async function revokeMysukaSessionsBySubject(input: {
+  mysukaUserId: string;
+  mysukaSid?: string | null;
+  reason: string;
+  now?: Date;
+}): Promise<{ revokedCount: number; affectedUids: string[] }> {
+  const now = input.now ?? new Date();
+  const snap = await firestoreCollections
+    .siskaSessions()
+    .where('mysukaUserId', '==', input.mysukaUserId)
+    .where('revokedAt', '==', null)
+    .get();
+
+  const targetDocs = snap.docs.filter((doc) => {
+    const data = doc.data() as SiskaSessionDocument;
+    if (data.authSource !== 'mysuka') return false;
+    if (input.mysukaSid && data.mysukaSid !== input.mysukaSid) return false;
+    return true;
+  });
+
+  if (targetDocs.length === 0) {
+    return { revokedCount: 0, affectedUids: [] };
+  }
+
+  const db = getAdminDb();
+  const affectedUidSet = new Set<string>();
+
+  for (let i = 0; i < targetDocs.length; i += 400) {
+    const chunk = targetDocs.slice(i, i + 400);
+    const batch = db.batch();
+    for (const doc of chunk) {
+      const data = doc.data() as SiskaSessionDocument;
+      if (data.uid) {
+        affectedUidSet.add(data.uid);
+      }
+      batch.update(doc.ref, {
+        revokedAt: now,
+        revokeReason: input.reason,
+      });
+    }
+    await batch.commit();
+  }
+
+  const affectedUids = Array.from(affectedUidSet);
+  const adminAuth = getAdminAuth();
+  await Promise.all(
+    affectedUids.map((uid) =>
+      adminAuth.revokeRefreshTokens(uid).catch(() => undefined),
+    ),
+  );
+
+  return {
+    revokedCount: targetDocs.length,
+    affectedUids,
+  };
+}
+
+export async function markSessionFirebaseBridgeBound(
+  sessionHash: string,
+  now = new Date(),
+): Promise<void> {
+  await firestoreCollections
+    .siskaSessions()
+    .doc(sessionHash)
+    .update({ firebaseBridgeBoundAt: now });
+}
+
+export async function isSiskaSessionActiveByHash(
+  sessionHash: string,
+  options?: { now?: Date; config?: MysukaSsoConfig },
+): Promise<boolean> {
+  if (!/^[0-9a-f]{64}$/i.test(sessionHash)) {
+    return false;
+  }
+
+  const cfg = options?.config ?? resolveMysukaSsoConfig();
+  const now = options?.now ?? new Date();
+  const snap = await firestoreCollections.siskaSessions().doc(sessionHash).get();
+  if (!snap.exists) {
+    return false;
+  }
+
+  const session = snap.data() as SiskaSessionDocument;
+  if (session.revokedAt !== null && session.revokedAt !== undefined) {
+    return false;
+  }
+
+  const expiresAtMs = parseTimestampMs(session.expiresAt);
+  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= now.getTime()) {
+    await revokeSiskaSessionByHash(sessionHash, 'absolute_expired', {
+      revokeFirebaseTokens: true,
+      now,
+    });
+    return false;
+  }
+
+  if (session.authSource === 'mysuka') {
+    const lastActivityMs = parseTimestampMs(session.lastActivityAt);
+    if (
+      !Number.isFinite(lastActivityMs) ||
+      now.getTime() - lastActivityMs >= cfg.idleTimeoutSeconds * 1000
+    ) {
+      await revokeSiskaSessionByHash(sessionHash, 'idle_timeout', {
+        revokeFirebaseTokens: true,
+        now,
+      });
+      return false;
+    }
+  }
+
+  return true;
+}
