@@ -8,6 +8,7 @@ import {
   type ApiErrorBody,
 } from '@/server/errors/api-error';
 import { SSO_COOKIE_NAMES } from '@/server/sso/config';
+import { applyCorsHeaders } from '@/server/sso/csrf';
 import {
   clearSessionCookie,
   readCookieFromRequest,
@@ -62,7 +63,7 @@ function buildRouteErrorResponse(
   ) {
     clearSessionCookie(response, { request });
   }
-  return response;
+  return applyCorsHeaders(request, response);
 }
 
 // Rute Terautentikasi Penuh
@@ -103,12 +104,13 @@ export function withAuthenticatedRoute<
 
       const resolvedParams = context?.params ? await context.params : ({} as TParams);
 
-      return await handler({
+      const response = await handler({
         request,
         requestId,
         caller,
         params: resolvedParams,
       });
+      return applyCorsHeaders(request, response);
     } catch (error) {
       return buildRouteErrorResponse(error, request, requestId);
     }
@@ -137,12 +139,13 @@ export function withVerifiedTokenRoute<
       });
       const resolvedParams = context?.params ? await context.params : ({} as TParams);
 
-      return await handler({
+      const response = await handler({
         request,
         requestId,
         caller,
         params: resolvedParams,
       });
+      return applyCorsHeaders(request, response);
     } catch (error) {
       return buildRouteErrorResponse(error, request, requestId);
     }

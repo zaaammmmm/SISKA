@@ -1,22 +1,70 @@
 import type { NextConfig } from 'next';
 
+function resolveBasePath(): string {
+  const raw =
+    process.env.NEXT_PUBLIC_BASE_PATH ?? process.env.BASE_PATH ?? '/siska';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '/') {
+    return '';
+  }
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return withLeading.replace(/\/+$/, '');
+}
+
+function resolveTrustedMysukaOrigins(): string[] {
+  const origins = new Set<string>(['https://mysuka.web.id']);
+  const rawIssuer = process.env.MYSUKA_ISSUER?.trim();
+  if (rawIssuer) {
+    try {
+      const parsed = new URL(rawIssuer);
+      const isHttps = parsed.protocol === 'https:';
+      const isLocalHttp =
+        process.env.NODE_ENV !== 'production' &&
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+      if (isHttps || isLocalHttp) {
+        origins.add(parsed.origin);
+      }
+    } catch {
+      // Abaikan MYSUKA_ISSUER yang tidak valid saat build/test
+    }
+  }
+  return Array.from(origins);
+}
+
+const normalizedBasePath = resolveBasePath();
+const trustedMysukaOrigins = resolveTrustedMysukaOrigins();
+const trustedMysukaOriginList = trustedMysukaOrigins.join(' ');
+
 const cspDirectives = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://res.cloudinary.com https://*.googleapis.com https://*.firebasestorage.app http://127.0.0.1:9199 http://localhost:9199",
+  `img-src 'self' data: blob: ${trustedMysukaOriginList} https://res.cloudinary.com https://*.googleapis.com https://*.firebasestorage.app http://127.0.0.1:9199 http://localhost:9199`,
   "font-src 'self' data:",
   "connect-src 'self' https://api.cloudinary.com https://res.cloudinary.com https://*.googleapis.com https://*.firebaseio.com https://*.firebasestorage.app wss://*.firebaseio.com http://127.0.0.1:8085 http://127.0.0.1:9099 http://127.0.0.1:9199 http://localhost:8085 http://localhost:9099 http://localhost:9199",
   "frame-src 'self' https://*.firebaseapp.com http://127.0.0.1:9099 http://localhost:9099",
   "object-src 'none'",
   "base-uri 'self'",
-  "form-action 'self'",
+  `form-action 'self' ${trustedMysukaOriginList}`,
   "frame-ancestors 'none'",
 ].join('; ');
 
+const NO_STORE_HEADERS = [
+  {
+    key: 'Cache-Control',
+    value: 'no-store, max-age=0',
+  },
+  {
+    key: 'Pragma',
+    value: 'no-cache',
+  },
+];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  basePath: '/siska',
+  basePath: normalizedBasePath,
+  assetPrefix: normalizedBasePath,
   images: {
     unoptimized: true,
   },
@@ -60,11 +108,46 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: '/sso-callback',
+        headers: [
+          ...NO_STORE_HEADERS,
+          {
+            key: 'Referrer-Policy',
+            value: 'no-referrer',
+          },
+        ],
+      },
+      {
+        source: '/dashboard',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/dashboard/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/user',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/user/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/admin',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/admin/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
         source: '/api/:path*',
         headers: [
+          ...NO_STORE_HEADERS,
           {
-            key: 'Cache-Control',
-            value: 'no-store, max-age=0',
+            key: 'Vary',
+            value: 'Origin, Cookie',
           },
         ],
       },

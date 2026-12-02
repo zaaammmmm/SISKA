@@ -53,9 +53,9 @@ export const BACKEND_API_MANIFEST: readonly BackendEndpointDescriptor[] = [
     method: 'PATCH',
     path: '/api/v1/profile',
     allowedRoles: ['reporter', 'admin'],
-    ownershipRule: 'Self only; field `role`, `uid`, `email` ditolak keras (AUTH-03)',
+    ownershipRule: 'Self only; field `role`, `uid`, `email` ditolak keras (AUTH-03); akun `authSource=mysuka` bersifat read-only (403)',
     rateLimitPolicy: 'PROFILE_UPDATE',
-    description: 'Memperbarui subset profil yang diizinkan (`displayName`, `phone`).',
+    description: 'Memperbarui subset profil yang diizinkan (`displayName`, avatar) untuk akun lokal.',
   },
 
   // Laporan & Status
@@ -161,6 +161,15 @@ export const BACKEND_API_MANIFEST: readonly BackendEndpointDescriptor[] = [
     ownershipRule: 'Admin only (`status`: open/closed atau `assignedAdminId`)',
     rateLimitPolicy: 'ADMIN_MUTATION',
     description: 'Menugaskan admin atau menutup/membuka kembali percakapan beserta audit log.',
+  },
+  {
+    id: 'conversations.markRead',
+    method: 'POST',
+    path: '/api/v1/conversations/{id}/read',
+    allowedRoles: ['reporter', 'admin'],
+    ownershipRule: 'Peserta percakapan sah; memperbarui read receipt & menandai notifikasi terkait sudah dibaca',
+    rateLimitPolicy: null,
+    description: 'Menandai percakapan sebagai sudah dibaca pada sisi server.',
   },
   {
     id: 'messages.list',
@@ -447,7 +456,7 @@ export const BACKEND_API_MANIFEST: readonly BackendEndpointDescriptor[] = [
     method: 'POST',
     path: '/api/v1/auth/firebase-bridge',
     allowedRoles: ['reporter', 'admin'],
-    ownershipRule: 'Membutuhkan cookie `siska_session` aktif + CSRF; menerbitkan Firebase Custom Token terikat `siskaSid` untuk realtime chat',
+    ownershipRule: 'Membutuhkan cookie `siska_session` aktif, CSRF, verifikasi status sesi pusat (`ensureCentralSessionActive`), & validasi klaim admin',
     rateLimitPolicy: 'FIREBASE_BRIDGE',
     description: 'Bridge terkontrol untuk mengotorisasi Firebase Client SDK (`onSnapshot` chat) secara terikat ke sesi server.',
   },

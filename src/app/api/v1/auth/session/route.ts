@@ -12,6 +12,7 @@ import {
   SSO_COOKIE_NAMES,
   resolveMysukaSsoConfig,
 } from '@/server/sso/config';
+import { applyCorsHeaders } from '@/server/sso/csrf';
 import {
   clearSessionCookie,
   readCookieFromRequest,
@@ -44,7 +45,11 @@ export async function GET(request: NextRequest) {
 
   const rawCookie = readCookieFromRequest(request, SSO_COOKIE_NAMES.SESSION);
   if (!rawCookie) {
-    return jsonSuccess(buildUnauthenticatedPayload(), requestId, 200);
+    return applyCorsHeaders(
+      request,
+      jsonSuccess(buildUnauthenticatedPayload(), requestId, 200),
+      cfg,
+    );
   }
 
   try {
@@ -68,24 +73,28 @@ export async function GET(request: NextRequest) {
       authSource: verified.session.authSource,
     });
 
-    return jsonSuccess<SessionInfoResponse>(
-      {
-        authenticated: true,
-        authSource: verified.session.authSource,
-        profile,
-        idleTimeoutSeconds: cfg.idleTimeoutSeconds,
-        warningBeforeSeconds: cfg.idleWarningSeconds,
-        remainingIdleSeconds: verified.remainingIdleSeconds,
-        expiresAt: toIsoDateString(verified.session.expiresAt),
-        portalDashboardUrl: cfg.portalDashboardUrl,
-        rollout: {
-          allowLocalReporterRegistration:
-            cfg.rollout.allowLocalReporterRegistration,
-          allowLocalReporterLogin: cfg.rollout.allowLocalReporterLogin,
+    return applyCorsHeaders(
+      request,
+      jsonSuccess<SessionInfoResponse>(
+        {
+          authenticated: true,
+          authSource: verified.session.authSource,
+          profile,
+          idleTimeoutSeconds: cfg.idleTimeoutSeconds,
+          warningBeforeSeconds: cfg.idleWarningSeconds,
+          remainingIdleSeconds: verified.remainingIdleSeconds,
+          expiresAt: toIsoDateString(verified.session.expiresAt),
+          portalDashboardUrl: cfg.portalDashboardUrl,
+          rollout: {
+            allowLocalReporterRegistration:
+              cfg.rollout.allowLocalReporterRegistration,
+            allowLocalReporterLogin: cfg.rollout.allowLocalReporterLogin,
+          },
         },
-      },
-      requestId,
-      200,
+        requestId,
+        200,
+      ),
+      cfg,
     );
   } catch (error) {
     if (
@@ -104,8 +113,8 @@ export async function GET(request: NextRequest) {
         error.headers,
       );
       clearSessionCookie(response, { request });
-      return response;
+      return applyCorsHeaders(request, response, cfg);
     }
-    return toErrorResponse(error, requestId);
+    return applyCorsHeaders(request, toErrorResponse(error, requestId), cfg);
   }
 }
