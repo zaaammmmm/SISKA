@@ -70,6 +70,11 @@ export interface SessionInfoResponse {
   remainingIdleSeconds: number | null;
   expiresAt: string | null;
   portalDashboardUrl: string;
+  sessionStatus?: string | null;
+  rollout?: {
+    allowLocalReporterRegistration: boolean;
+    allowLocalReporterLogin: boolean;
+  };
 }
 
 export interface SessionActivityResponse {

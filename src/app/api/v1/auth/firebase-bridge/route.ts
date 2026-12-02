@@ -11,6 +11,7 @@ import {
   RATE_LIMIT_POLICIES,
   enforceRateLimit,
 } from '@/server/rate-limit/limiter';
+import { ensureCentralSessionActive } from '@/server/sso/central-session.service';
 import { SSO_COOKIE_NAMES } from '@/server/sso/config';
 import { assertValidCsrfRequest } from '@/server/sso/csrf';
 import {
@@ -34,6 +35,14 @@ export async function POST(request: NextRequest) {
 
     const verified = await verifySiskaSessionToken(rawCookie, {
       touchActivity: false,
+      requestId,
+    });
+
+    await ensureCentralSessionActive({
+      sessionHash: verified.sessionHash,
+      session: verified.session,
+      sensitiveOperation: true,
+      requestId,
     });
 
     if (verified.role === 'admin' && !verified.claimVerified) {

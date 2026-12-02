@@ -81,8 +81,12 @@ export function withAuthenticatedRoute<
   ): Promise<NextResponse<TResponse | ApiErrorBody>> => {
     const requestId = resolveRequestId(request);
     try {
+      const isBackgroundPoll =
+        request.headers.get('x-siska-background') === '1' ||
+        request.nextUrl.searchParams.get('background') === '1';
+
       const rawCaller = await verifyRequestAuth(request, {
-        touchActivity: options.countsAsUserActivity !== false,
+        touchActivity: options.countsAsUserActivity !== false && !isBackgroundPoll,
         enforceCsrf: true,
         sensitiveOperation: Boolean(options.sensitiveOperation || options.adminOnly),
         requestId,

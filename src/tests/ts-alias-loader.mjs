@@ -48,10 +48,39 @@ export class NextRequest extends Request {
   constructor(input, init) {
     super(input, init);
     this.nextUrl = new URL(this.url);
+    const cookieHeader = this.headers.get('cookie') || '';
+    const cookieMap = new Map();
+    for (const part of cookieHeader.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k) {
+        try {
+          cookieMap.set(k, decodeURIComponent(v));
+        } catch {
+          cookieMap.set(k, v);
+        }
+      }
+    }
+    this.cookies = {
+      get(name) {
+        const val = cookieMap.get(name);
+        return val !== undefined ? { name, value: val } : undefined;
+      },
+      has(name) {
+        return cookieMap.has(name);
+      },
+    };
   }
 }
 
 export class NextResponse extends Response {
+  static next(init = {}) {
+    const headers = new Headers(init?.headers || {});
+    headers.set('x-middleware-next', '1');
+    return new NextResponse(null, { status: 200, headers });
+  }
   static json(body, init = {}) {
     const headers = new Headers(init.headers || {});
     if (!headers.has('content-type')) {

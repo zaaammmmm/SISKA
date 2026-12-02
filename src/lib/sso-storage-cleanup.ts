@@ -15,11 +15,45 @@ export function isAnonymousStorageKey(key: string): boolean {
   );
 }
 
+export function isPrivateSsoStorageKey(key: string): boolean {
+  const trimmed = key.trim();
+  if (!trimmed || isAnonymousStorageKey(trimmed)) {
+    return false;
+  }
+  return (
+    trimmed.startsWith(AI_CHAT_SESSION_STORAGE_PREFIX) ||
+    trimmed.startsWith(LEGACY_AI_CHAT_SESSION_STORAGE_PREFIX) ||
+    trimmed.startsWith(SSO_PRIVATE_STORAGE_PREFIX)
+  );
+}
+
 export interface StorageRemoveTarget {
+  length?: number;
+  key?(index: number): string | null;
   removeItem(key: string): void;
 }
 
+function collectPrivateKeysFromStorage(target: StorageRemoveTarget): string[] {
+  if (typeof target.length !== 'number' || typeof target.key !== 'function') {
+    return [];
+  }
+  const keys: string[] = [];
+  try {
+    const total = Math.max(0, Math.floor(target.length));
+    for (let i = 0; i < total; i += 1) {
+      const candidate = target.key(i);
+      if (typeof candidate === 'string' && isPrivateSsoStorageKey(candidate)) {
+        keys.push(candidate);
+      }
+    }
+  } catch {
+    return keys;
+  }
+  return keys;
+}
+
 // Hapus hanya state privat browser milik UID sesi SSO tertentu saat logout/revoked;
+// jika UID belum sempat terisi (mis. 401 saat mount awal), sapu hanya key berprefix privat SSO;
 // JANGAN memanggil storage.clear() agar data anonim tidak pernah tersentuh.
 export function clearPrivateSsoClientStorage(
   uid: string | null | undefined,
@@ -29,9 +63,6 @@ export function clearPrivateSsoClientStorage(
   },
 ): string[] {
   const cleanUid = typeof uid === 'string' ? uid.trim() : '';
-  if (!cleanUid) {
-    return [];
-  }
 
   const sessionTarget =
     options?.sessionStorage !== undefined
@@ -47,12 +78,21 @@ export function clearPrivateSsoClientStorage(
         ? window.localStorage
         : null;
 
-  const sessionKeys = [
-    `${AI_CHAT_SESSION_STORAGE_PREFIX}${cleanUid}`,
-    `${LEGACY_AI_CHAT_SESSION_STORAGE_PREFIX}${cleanUid}`,
-    `${SSO_PRIVATE_STORAGE_PREFIX}${cleanUid}`,
-  ];
-  const localKeys = [`${SSO_PRIVATE_STORAGE_PREFIX}${cleanUid}`];
+  const sessionKeys = cleanUid
+    ? [
+        `${AI_CHAT_SESSION_STORAGE_PREFIX}${cleanUid}`,
+        `${LEGACY_AI_CHAT_SESSION_STORAGE_PREFIX}${cleanUid}`,
+        `${SSO_PRIVATE_STORAGE_PREFIX}${cleanUid}`,
+      ]
+    : sessionTarget
+      ? collectPrivateKeysFromStorage(sessionTarget)
+      : [];
+
+  const localKeys = cleanUid
+    ? [`${SSO_PRIVATE_STORAGE_PREFIX}${cleanUid}`]
+    : localTarget
+      ? collectPrivateKeysFromStorage(localTarget)
+      : [];
 
   const removedKeys: string[] = [];
 

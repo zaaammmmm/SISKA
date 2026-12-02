@@ -1,10 +1,12 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { onAuthStateChanged } from "firebase/auth";
 import { fetchUnreadNotificationCount } from "@/lib/api-client";
-import { auth } from "@/lib/firebase";
 import { NOTIFICATIONS_CHANGED_EVENT } from "@/lib/notification-events";
+import {
+  getServerSessionSnapshot,
+  subscribeServerSession,
+} from "@/lib/use-current-user";
 
 /**
  * Sumber tunggal badge belum dibaca untuk lonceng dan sidebar.
@@ -26,7 +28,8 @@ const POLL_MS = 20_000;
 let state: UnreadSummary = EMPTY;
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
-let stopAuth: (() => void) | undefined;
+let stopSession: (() => void) | undefined;
+let lastObservedUid: string | null = null;
 let inflight = false;
 let queued = false;
 
@@ -36,8 +39,13 @@ function setState(next: UnreadSummary) {
   listeners.forEach((listener) => listener());
 }
 
+function getAuthenticatedUid(): string | null {
+  const snap = getServerSessionSnapshot();
+  return snap.authenticated ? (snap.profile?.uid ?? null) : null;
+}
+
 export async function refreshUnreadSummary(): Promise<void> {
-  const uid = auth?.currentUser?.uid;
+  const uid = getAuthenticatedUid();
   if (!uid) {
     setState(EMPTY);
     return;
@@ -50,7 +58,7 @@ export async function refreshUnreadSummary(): Promise<void> {
   inflight = true;
   try {
     const result = await fetchUnreadNotificationCount();
-    if (auth?.currentUser?.uid !== uid) return; // sesi berganti saat request berjalan
+    if (getAuthenticatedUid() !== uid) return; // sesi berganti saat request berjalan
     setState({
       total: result.unreadCount ?? 0,
       reports: result.unreadReportCount ?? 0,
@@ -71,33 +79,51 @@ const onVisible = () => {
   if (document.visibilityState === "visible") void refreshUnreadSummary();
 };
 const onFocusOrEvent = () => void refreshUnreadSummary();
+const onSessionEnded = () => {
+  if (timer) clearInterval(timer);
+  timer = undefined;
+  lastObservedUid = null;
+  setState(EMPTY);
+};
+
+function syncSessionPolling() {
+  const uid = getAuthenticatedUid();
+  if (uid === lastObservedUid) return;
+  lastObservedUid = uid;
+  if (timer) clearInterval(timer);
+  timer = undefined;
+
+  if (!uid) {
+    setState(EMPTY);
+    return;
+  }
+
+  void refreshUnreadSummary();
+  timer = setInterval(() => {
+    if (document.visibilityState === "visible") void refreshUnreadSummary();
+  }, POLL_MS);
+}
 
 function start() {
-  if (!auth) return;
-  stopAuth = onAuthStateChanged(auth, (user) => {
-    if (timer) clearInterval(timer);
-    timer = undefined;
-    if (!user) {
-      setState(EMPTY);
-      return;
-    }
-    void refreshUnreadSummary();
-    timer = setInterval(() => {
-      if (document.visibilityState === "visible") void refreshUnreadSummary();
-    }, POLL_MS);
-  });
+  if (typeof window === "undefined") return;
+  stopSession = subscribeServerSession(syncSessionPolling);
+  syncSessionPolling();
   window.addEventListener("focus", onFocusOrEvent);
   window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onFocusOrEvent);
+  window.addEventListener("siska:before-logout", onSessionEnded);
+  window.addEventListener("siska:session-revoked", onSessionEnded);
   document.addEventListener("visibilitychange", onVisible);
 }
 
 function stop() {
-  stopAuth?.();
-  stopAuth = undefined;
-  if (timer) clearInterval(timer);
-  timer = undefined;
+  stopSession?.();
+  stopSession = undefined;
+  onSessionEnded();
+  if (typeof window === "undefined") return;
   window.removeEventListener("focus", onFocusOrEvent);
   window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onFocusOrEvent);
+  window.removeEventListener("siska:before-logout", onSessionEnded);
+  window.removeEventListener("siska:session-revoked", onSessionEnded);
   document.removeEventListener("visibilitychange", onVisible);
 }
 

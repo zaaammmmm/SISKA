@@ -4,9 +4,10 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, onSnapshot, orderBy, query, where, type Unsubscribe } from "firebase/firestore";
 import { useRouter, useSearchParams } from "next/navigation";
-import { EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential, updatePassword, updateProfile } from "firebase/auth";
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, updateProfile } from "firebase/auth";
 import { auth, db } from "@/lib/firebase/client";
 import { withBasePath } from "@/lib/base-path";
+import { ensureFirebaseBridgeAuth, useCurrentUser } from "@/lib/use-current-user";
 import { AppShell } from "@/components/shell";
 import { AiChatPanel } from "@/components/ai-chat";
 import {
@@ -129,18 +130,15 @@ export function LiveUserDashboard() {
 
 export function LiveNewReportPage() {
   const router = useRouter();
+  const me = useCurrentUser();
   const [category,setCategory]=useState(""); const [incidentAt,setIncidentAt]=useState(""); const [location,setLocation]=useState(""); const [description,setDescription]=useState("");
   const [files,setFiles]=useState<File[]>([]); const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [createdId,setCreatedId]=useState("");
 
   useEffect(() => {
-    if (!auth) return;
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (!user) {
-        router.replace("/login?status=login-required");
-      }
-    });
-    return () => unsubscribe();
-  }, [router]);
+    if (!me.loading && !me.live) {
+      router.replace("/login?status=login-required");
+    }
+  }, [me.loading, me.live, router]);
 
   async function submit(e: React.FormEvent) { e.preventDefault(); setBusy(true); setError(""); try { const report=await submitNewReport({category,incidentAt:incidentAt?new Date(incidentAt).toISOString():null,location:location.trim()||null,description}); setCreatedId(report.id); for (const file of files) await uploadEvidenceMultipart(report.id,file); router.push(`/user/reports/${encodeURIComponent(report.id)}`); } catch(e) { setError(errorText(e)); } finally { setBusy(false); } }
   function addFiles(list: FileList|null) { if(!list)return; const accepted=Array.from(list); const invalid=accepted.find(f=>!(["application/pdf","image/jpeg","image/png"].includes(f.type))||f.size>5*1024*1024); if(invalid){setError(`${invalid.name}: format harus PDF/JPG/PNG dan ukuran maksimal 5 MiB.`);return;} setFiles(old=>[...old,...accepted]); }
@@ -369,9 +367,9 @@ function ConversationChat({admin}:{admin:boolean}) {
  const [unreadByConversation,setUnreadByConversation]=useState<Record<string,number>>({});
  const unreadSummary=useUnreadSummary();
 
- const loadConversationsFromApi=useCallback(async(clearExistingError=false)=>{
+ const loadConversationsFromApi=useCallback(async(clearExistingError=false,background=false)=>{
   const seq=++convFetchSeqRef.current;
-  const result=await fetchConversations();
+  const result=await fetchConversations({background});
   if(seq!==convFetchSeqRef.current)return;
   const items=result.items;
   setConversations(items);
@@ -395,7 +393,7 @@ function ConversationChat({admin}:{admin:boolean}) {
    if(cancelled)return;
    if(refreshTimer)clearTimeout(refreshTimer);
    refreshTimer=setTimeout(()=>{
-    void loadConversationsFromApi().catch(cause=>{
+    void loadConversationsFromApi(false,true).catch(cause=>{
      if(!cancelled&&auth?.currentUser)setError(errorText(cause));
     });
    },120);
@@ -417,6 +415,8 @@ function ConversationChat({admin}:{admin:boolean}) {
   async function subscribe(){
    if(!auth||!db){setError("Firebase belum dikonfigurasi. Periksa environment Firebase.");setLoading(false);return;}
    try{
+    await ensureFirebaseBridgeAuth();
+    if(cancelled)return;
     await auth.authStateReady();
     const user=auth.currentUser;
     if(!user) throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
@@ -447,9 +447,11 @@ function ConversationChat({admin}:{admin:boolean}) {
    unsubscribers.splice(0).forEach(unsubscribe=>unsubscribe());
   };
   window.addEventListener("siska:before-logout",stop);
+  window.addEventListener("siska:session-revoked",stop);
   void subscribe();
   return ()=>{
    window.removeEventListener("siska:before-logout",stop);
+   window.removeEventListener("siska:session-revoked",stop);
    stop();
   };
  },[admin,loadConversationsFromApi]);
@@ -475,8 +477,10 @@ function ConversationChat({admin}:{admin:boolean}) {
 
   const stop=()=>unsubscribers.splice(0).forEach(unsubscribe=>unsubscribe());
   window.addEventListener("siska:before-logout",stop);
+  window.addEventListener("siska:session-revoked",stop);
   return ()=>{
    window.removeEventListener("siska:before-logout",stop);
+   window.removeEventListener("siska:session-revoked",stop);
    stop();
   };
  },[admin,reporterIdsKey]);
@@ -490,11 +494,11 @@ function ConversationChat({admin}:{admin:boolean}) {
   let latestSnapshotSig:string|null=null;
   setMessages([]);setMessagesConv("");
 
-  const fetchAllFromApi=async(conversationId:string,seq:number)=>{
+  const fetchAllFromApi=async(conversationId:string,seq:number,background=false)=>{
    const all:SerializedMessage[]=[];
    let cursor:string|null=null;
    for(let page=0;page<50;page+=1){
-    const result=await fetchConversationMessages(conversationId,{limit:100,cursor});
+    const result=await fetchConversationMessages(conversationId,{limit:100,cursor,background});
     if(cancelled||seq!==msgFetchSeqRef.current)return null;
     all.push(...result.items);
     if(!result.nextCursor)break;
@@ -503,17 +507,17 @@ function ConversationChat({admin}:{admin:boolean}) {
    return all;
   };
 
-  const loadMessagesFromApi=async()=>{
+  const loadMessagesFromApi=async(background=false)=>{
    const seq=++msgFetchSeqRef.current;
    try{
-    const items=await fetchAllFromApi(active,seq);
+    const items=await fetchAllFromApi(active,seq,background);
     if(!items||cancelled||seq!==msgFetchSeqRef.current)return;
     loadedIdsSig=items.map(item=>item.id).join(",");
     setMessages(items);
     setMessagesConv(active);
-    // Jika ada pesan masuk saat request pertama berjalan, segera tarik pembaruannya.
+    // Jika ada pesan masuk saat request pertama berjalan, tarik pembaruan tanpa memperpanjang idle timer.
     if(latestSnapshotSig!==null&&latestSnapshotSig!==loadedIdsSig){
-     void loadMessagesFromApi();
+     void loadMessagesFromApi(true);
     }
    }catch(cause){
     if(!cancelled&&auth?.currentUser){
@@ -523,14 +527,14 @@ function ConversationChat({admin}:{admin:boolean}) {
    }
   };
 
-  void loadMessagesFromApi();
+  void loadMessagesFromApi(false);
 
   const messagesQuery=query(collection(db,"conversations",active,"messages"),orderBy("createdAt","asc"));
   const unsubscribe=onSnapshot(messagesQuery,snapshot=>{
    const sig=snapshot.docs.map(item=>item.id).join(",");
    latestSnapshotSig=sig;
    if(loadedIdsSig!==null&&sig!==loadedIdsSig){
-    void loadMessagesFromApi();
+    void loadMessagesFromApi(true);
    }
   },listenerError=>{
    if(!auth?.currentUser)return;
@@ -542,8 +546,10 @@ function ConversationChat({admin}:{admin:boolean}) {
    unsubscribe();
   };
   window.addEventListener("siska:before-logout",stop);
+  window.addEventListener("siska:session-revoked",stop);
   return ()=>{
    window.removeEventListener("siska:before-logout",stop);
+   window.removeEventListener("siska:session-revoked",stop);
    stop();
   };
  },[active]);
@@ -557,7 +563,7 @@ function ConversationChat({admin}:{admin:boolean}) {
  const pendingBoundaryRef=useRef("");
  const [readBoundary,setReadBoundary]=useState<{conversationId:string;prevMs:number;openMs:number}|null>(null);
 
- const markActiveAsRead=useCallback((force=false)=>{
+ const markActiveAsRead=useCallback((force=false,background=false)=>{
   if(!active||typeof document==="undefined"||document.visibilityState!=="visible")return;
   const last=messages[messages.length-1];
   const key=`${active}:${last?.id??""}`;
@@ -567,7 +573,7 @@ function ConversationChat({admin}:{admin:boolean}) {
   // Hanya panggilan pertama sejak percakapan dibuka yang menentukan batas pesan belum terbaca.
   const captureFor=pendingBoundaryRef.current===active?active:"";
   if(captureFor)pendingBoundaryRef.current="";
-  void markConversationAsRead(active).then(result=>{
+  void markConversationAsRead(active,{background}).then(result=>{
    if(!captureFor)return;
    setReadBoundary({
     conversationId:captureFor,
@@ -582,24 +588,24 @@ function ConversationChat({admin}:{admin:boolean}) {
   lastMarkedRef.current="";
   pendingBoundaryRef.current=active;
   setReadBoundary(null);
-  markActiveAsRead(true);
+  markActiveAsRead(true,false);
  },[active]); // eslint-disable-line react-hooks/exhaustive-deps
- // Saat ada pesan masuk dari lawan bicara ketika percakapan sedang terbuka (dibaca langsung).
+ // Saat ada pesan masuk dari lawan bicara ketika percakapan sedang terbuka (dibaca langsung tanpa memperpanjang idle timer).
  useEffect(()=>{
   const last=messages[messages.length-1];
   if(!last||!currentUid||last.senderUid===currentUid)return;
-  markActiveAsRead();
+  markActiveAsRead(false,true);
  },[messages,currentUid,markActiveAsRead]);
  // Saat pengguna kembali ke tab/jendela ini.
  useEffect(()=>{
-  const onVisible=()=>markActiveAsRead(true);
+  const onVisible=()=>markActiveAsRead(true,true);
   document.addEventListener("visibilitychange",onVisible);
   window.addEventListener("focus",onVisible);
   return()=>{document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("focus",onVisible);};
  },[markActiveAsRead]);
 
  // Jumlah pesan belum dibaca per percakapan, supaya admin tahu tiap pengguna mengirim berapa pesan.
- // Sumber kebenarannya server (receipt baca per UID). Disegarkan saat badge global berubah.
+ // Sumber kebenarannya server (receipt baca per UID). Disegarkan secara background saat badge global berubah.
  const prevChatBadgeRef=useRef<number|null>(null);
  useEffect(()=>{
   if(!currentUid)return;
@@ -612,7 +618,7 @@ function ConversationChat({admin}:{admin:boolean}) {
   let cancelled=false;
   const timer=setTimeout(()=>{
    if(cancelled)return;
-   void loadConversationsFromApi().catch(()=>undefined);
+   void loadConversationsFromApi(false,true).catch(()=>undefined);
   },250); // gabungkan pembaruan beruntun menjadi satu request
   return()=>{cancelled=true;clearTimeout(timer);};
  },[unreadSummary.chats,currentUid,loadConversationsFromApi]);
@@ -1083,10 +1089,18 @@ export function LiveAdminAuditPage(){
 }
 
 export function LiveProfilePage(){
- const [name,setName]=useState("");const [email,setEmail]=useState("");const [role,setRole]=useState("");const [photoUrl,setPhotoUrl]=useState<string|null>(null);const [avatarFile,setAvatarFile]=useState<File|null>(null);const [error,setError]=useState("");const [message,setMessage]=useState("");const [busy,setBusy]=useState(false);
+ const sessionUser=useCurrentUser();
+ const [name,setName]=useState("");const [email,setEmail]=useState("");const [role,setRole]=useState("");const [photoUrl,setPhotoUrl]=useState<string|null>(null);const [authSource,setAuthSource]=useState<"mysuka"|"local"|null>(null);const [nimNip,setNimNip]=useState<string|null>(null);const [faculty,setFaculty]=useState<string|null>(null);const [department,setDepartment]=useState<string|null>(null);const [avatarFile,setAvatarFile]=useState<File|null>(null);const [error,setError]=useState("");const [message,setMessage]=useState("");const [busy,setBusy]=useState(false);
  const [currentPassword,setCurrentPassword]=useState("");const [newPassword,setNewPassword]=useState("");const [confirmPassword,setConfirmPassword]=useState("");
- useEffect(()=>{fetchMyProfile().then(p=>{setName(p.displayName);setEmail(p.email);setRole(p.role);setPhotoUrl(p.photoUrl??null);}).catch(e=>setError(errorText(e)));},[]);
- async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");setMessage("");try{const p=await updateMyProfileWithAvatar({displayName:name.trim(),avatarFile});if(auth?.currentUser) await updateProfile(auth.currentUser,{displayName:p.displayName,...(p.photoUrl?{photoURL:p.photoUrl}:{})});setName(p.displayName);if(p.photoUrl)setPhotoUrl(p.photoUrl);setAvatarFile(null);setMessage(avatarFile?"Profil dan foto berhasil diperbarui.":"Nama profil berhasil diperbarui.");}catch(e){setError(errorText(e));}finally{setBusy(false);}}
- async function changePassword(e:React.FormEvent){e.preventDefault();setError("");setMessage("");if(newPassword.length<6){setError("Password baru minimal 6 karakter.");return;}if(newPassword!==confirmPassword){setError("Konfirmasi password tidak sama.");return;}const user=auth?.currentUser;if(!user?.email){setError("Sesi akun tidak ditemukan. Silakan login ulang.");return;}setBusy(true);try{await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,currentPassword));await updatePassword(user,newPassword);setCurrentPassword("");setNewPassword("");setConfirmPassword("");setMessage("Password berhasil diperbarui.");}catch(e){setError((e as {code?:string})?.code==="auth/wrong-password"?"Password saat ini tidak sesuai.":"Password belum dapat diperbarui. Silakan login ulang jika sesi kedaluwarsa.");}finally{setBusy(false);}}
- return <AppShell role="user"><Head title="Profil dan pengaturan" subtitle="Informasi akun yang tersimpan di SISKA."/><div className="stack" style={{width:"100%"}}><form className="card stack" onSubmit={save}><h2 className="card-title" style={{marginBottom:0}}>Informasi akun</h2><div className="row" style={{gap:16,alignItems:"center"}}><img src={photoUrl||withBasePath("/default_photo.png")} alt="Foto profil" style={{width:64,height:64,borderRadius:"50%",objectFit:"cover",border:"1px solid var(--line)"}}/><label className="field" style={{flex:1}}><span className="label">Foto profil <em className="opt">JPG/PNG, maks. 5 MiB</em></span><input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={e=>setAvatarFile(e.target.files?.[0]??null)}/></label></div><label className="field"><span className="label">Nama tampilan</span><input required minLength={2} maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label><label className="field"><span className="label">Email</span><input value={email} readOnly/></label><label className="field"><span className="label">Peran</span><input value={role==="admin"?"Petugas":role==="reporter"?"Pengguna":role} readOnly/></label><button className="btn btn-primary" disabled={busy}>{busy?"Menyimpan…":"Simpan perubahan"}</button></form><form className="card stack" onSubmit={changePassword}><h2 className="card-title" style={{marginBottom:0}}>Ubah password</h2><label className="field"><span className="label">Password saat ini</span><input type="password" autoComplete="current-password" required value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)}/></label><label className="field"><span className="label">Password baru</span><input type="password" autoComplete="new-password" required minLength={6} value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label><label className="field"><span className="label">Konfirmasi password baru</span><input type="password" autoComplete="new-password" required minLength={6} value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></label><button className="btn btn-outline" disabled={busy}>Ubah password</button></form>{error&&<Alert>{error}</Alert>}{message&&<p role="status" className="status-msg">{message}</p>}</div></AppShell>;
+ useEffect(()=>{fetchMyProfile().then(p=>{setName(p.displayName);setEmail(p.email);setRole(p.role);setPhotoUrl(p.photoUrl??null);if(p.authSource)setAuthSource(p.authSource);setNimNip(p.nimNip??null);setFaculty(p.faculty??null);setDepartment(p.department??null);}).catch(e=>setError(errorText(e)));},[]);
+ const effectiveAuthSource=authSource??sessionUser.authSource??null;
+ const isMysuka=effectiveAuthSource==="mysuka";
+ const isLocalAccount=effectiveAuthSource==="local";
+ const isReadOnlyProfile=!isLocalAccount;
+ const shownNimNip=nimNip??sessionUser.nimNip;
+ const shownFaculty=faculty??sessionUser.faculty;
+ const shownDepartment=department??sessionUser.department;
+ async function save(e:React.FormEvent){e.preventDefault();if(!isLocalAccount)return;setBusy(true);setError("");setMessage("");try{const p=await updateMyProfileWithAvatar({displayName:name.trim(),avatarFile});if(auth?.currentUser) await updateProfile(auth.currentUser,{displayName:p.displayName,...(p.photoUrl?{photoURL:p.photoUrl}:{})});setName(p.displayName);if(p.photoUrl)setPhotoUrl(p.photoUrl);setAvatarFile(null);setMessage(avatarFile?"Profil dan foto berhasil diperbarui.":"Nama profil berhasil diperbarui.");}catch(e){setError(errorText(e));}finally{setBusy(false);}}
+ async function changePassword(e:React.FormEvent){e.preventDefault();if(!isLocalAccount)return;setError("");setMessage("");if(newPassword.length<6){setError("Password baru minimal 6 karakter.");return;}if(newPassword!==confirmPassword){setError("Konfirmasi password tidak sama.");return;}const user=auth?.currentUser;if(!user?.email){setError("Sesi akun tidak ditemukan. Silakan login ulang.");return;}setBusy(true);try{await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,currentPassword));await updatePassword(user,newPassword);setCurrentPassword("");setNewPassword("");setConfirmPassword("");setMessage("Password berhasil diperbarui.");}catch(e){setError((e as {code?:string})?.code==="auth/wrong-password"?"Password saat ini tidak sesuai.":"Password belum dapat diperbarui. Silakan login ulang jika sesi kedaluwarsa.");}finally{setBusy(false);}}
+ return <AppShell role="user"><Head title="Profil dan pengaturan" subtitle={isMysuka?"Profil akun institusi disinkronkan dari My-SUKA dan peran lokal dikelola SISKA.":isLocalAccount?"Informasi akun yang tersimpan di SISKA.":"Memuat informasi profil akun…"}/><div className="stack" style={{width:"100%"}}><form className="card stack" onSubmit={save}><h2 className="card-title" style={{marginBottom:0}}>Informasi akun</h2><div className="row" style={{gap:16,alignItems:"center"}}><img src={photoUrl||sessionUser.photoUrl||withBasePath("/default_photo.png")} alt="Foto profil" style={{width:64,height:64,borderRadius:"50%",objectFit:"cover",border:"1px solid var(--line)"}}/>{isLocalAccount&&<label className="field" style={{flex:1}}><span className="label">Foto profil <em className="opt">JPG/PNG, maks. 5 MiB</em></span><input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={e=>setAvatarFile(e.target.files?.[0]??null)}/></label>}</div><label className="field"><span className="label">Nama tampilan</span><input required minLength={2} maxLength={100} value={name} readOnly={isReadOnlyProfile} onChange={e=>setName(e.target.value)}/></label><label className="field"><span className="label">Email</span><input value={email} readOnly/></label>{shownNimNip&&<label className="field"><span className="label">NIM / NIP</span><input value={shownNimNip} readOnly/></label>}{shownFaculty&&<label className="field"><span className="label">Fakultas</span><input value={shownFaculty} readOnly/></label>}{shownDepartment&&<label className="field"><span className="label">Program studi</span><input value={shownDepartment} readOnly/></label>}<label className="field"><span className="label">Peran lokal SISKA</span><input value={role==="admin"?"Petugas":role==="reporter"?"Pelapor":role} readOnly/></label>{isMysuka?<div className="note" role="note"><div><b>Akun institusi My-SUKA.</b> Atribut institusi dan kata sandi dikelola melalui portal <a href={sessionUser.portalDashboardUrl} className="link-teal">My-SUKA</a>.</div></div>:isLocalAccount?<button className="btn btn-primary" disabled={busy}>{busy?"Menyimpan…":"Simpan perubahan"}</button>:<p className="loading" role="status">Memeriksa jenis akun…</p>}</form>{isLocalAccount&&<form className="card stack" onSubmit={changePassword}><h2 className="card-title" style={{marginBottom:0}}>Ubah password</h2><label className="field"><span className="label">Password saat ini</span><input type="password" autoComplete="current-password" required value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)}/></label><label className="field"><span className="label">Password baru</span><input type="password" autoComplete="new-password" required minLength={6} value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label><label className="field"><span className="label">Konfirmasi password baru</span><input type="password" autoComplete="new-password" required minLength={6} value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></label><button className="btn btn-outline" disabled={busy}>Ubah password</button></form>}{error&&<Alert>{error}</Alert>}{message&&<p role="status" className="status-msg">{message}</p>}</div></AppShell>;
 }

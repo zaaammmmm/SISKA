@@ -9,6 +9,11 @@
 import { auth } from '@/lib/firebase/client';
 import { emitNotificationsChanged } from '@/lib/notification-events';
 import { withBasePath } from '@/lib/base-path';
+import {
+  isProtectedPrivateRoute,
+  stripBasePath,
+} from '@/lib/middleware-routing';
+import { clearPrivateSsoClientStorage } from '@/lib/sso-storage-cleanup';
 import type {
   AiChatResponse,
   ApiErrorBody,
@@ -35,13 +40,17 @@ import type {
   SerializedReport,
   SerializedReportDetail,
   SerializedUserProfile,
+  SessionActivityResponse,
+  SessionInfoResponse,
   SignedDownloadUrlResult,
   UnreadNotificationCountResult,
 } from '@/types/api';
 import type {
+  AuthSource,
   ConversationStatus,
   EvidenceContentType,
   ReportStatus,
+  UserRole,
 } from '@/types/domain';
 
 export class SiskaApiClientError extends Error {
@@ -50,6 +59,8 @@ export class SiskaApiClientError extends Error {
   public readonly requestId: string;
   public readonly fields: ApiErrorFieldMap | null;
   public readonly retryAfterSeconds: number | null;
+  public readonly reason: string | null;
+  public readonly sessionStatus: string | null;
 
   constructor(params: {
     status: number;
@@ -58,6 +69,8 @@ export class SiskaApiClientError extends Error {
     requestId: string;
     fields?: ApiErrorFieldMap | null;
     retryAfterSeconds?: number | null;
+    reason?: string | null;
+    sessionStatus?: string | null;
   }) {
     super(params.message);
     this.name = 'SiskaApiClientError';
@@ -66,7 +79,90 @@ export class SiskaApiClientError extends Error {
     this.requestId = params.requestId;
     this.fields = params.fields ?? null;
     this.retryAfterSeconds = params.retryAfterSeconds ?? null;
+    this.reason = params.reason ?? null;
+    this.sessionStatus = params.sessionStatus ?? null;
   }
+}
+
+let activeSessionUid: string | null = null;
+let activeSessionAuthSource: AuthSource | null = null;
+let unauthorizedRedirectPending = false;
+
+export function setActiveApiSessionContext(
+  uid: string | null,
+  authSource: AuthSource | null,
+): void {
+  activeSessionUid = uid;
+  activeSessionAuthSource = authSource;
+  if (uid) {
+    unauthorizedRedirectPending = false;
+  }
+}
+
+export function getActiveApiSessionContext(): {
+  uid: string | null;
+  authSource: AuthSource | null;
+} {
+  return {
+    uid: activeSessionUid,
+    authSource: activeSessionAuthSource,
+  };
+}
+
+function isAuthEntryPathname(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  return (
+    normalized === '/login' ||
+    normalized === '/siska/login' ||
+    normalized.startsWith('/login/') ||
+    normalized.startsWith('/siska/login/') ||
+    normalized === '/register' ||
+    normalized === '/siska/register' ||
+    normalized.startsWith('/register/') ||
+    normalized.startsWith('/siska/register/') ||
+    normalized === '/sso-callback' ||
+    normalized === '/siska/sso-callback'
+  );
+}
+
+export function triggerSessionRevokedCleanup(
+  reason: string | null,
+  options?: { uid?: string | null; redirectIfPrivate?: boolean },
+): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  const uid =
+    options?.uid ?? activeSessionUid ?? auth?.currentUser?.uid ?? null;
+  window.dispatchEvent(new Event('siska:before-logout'));
+  clearPrivateSsoClientStorage(uid);
+  activeSessionUid = null;
+  activeSessionAuthSource = null;
+
+  const normalizedReason = reason || 'session_expired';
+  window.dispatchEvent(
+    new CustomEvent('siska:session-revoked', {
+      detail: { reason: normalizedReason },
+    }),
+  );
+
+  const currentPath = window.location?.pathname ?? '';
+  const shouldRedirect = options?.redirectIfPrivate
+    ? isProtectedPrivateRoute(stripBasePath(currentPath))
+    : !isAuthEntryPathname(currentPath);
+
+  if (shouldRedirect && !unauthorizedRedirectPending) {
+    unauthorizedRedirectPending = true;
+    const redirectTarget = withBasePath(
+      `/login?sso_error=${encodeURIComponent(normalizedReason)}`,
+    );
+    window.location?.assign?.(redirectTarget);
+  }
+}
+
+function handleUnauthorizedSession(reason: string | null): void {
+  triggerSessionRevokedCleanup(reason, { redirectIfPrivate: false });
 }
 
 /**
@@ -104,7 +200,11 @@ interface RequestOptions {
   body?: unknown;
   formData?: FormData;
   searchParams?: Record<string, string | number | null | undefined>;
+  authMode?: 'cookie' | 'bearer' | 'public';
   forceRefreshToken?: boolean;
+  suppressUnauthorizedRedirect?: boolean;
+  countsAsUserActivity?: boolean;
+  background?: boolean;
   signal?: AbortSignal;
 }
 
@@ -128,7 +228,7 @@ async function apiRequest<TResponse>(
   path: string,
   options: RequestOptions = {},
 ): Promise<TResponse> {
-  const token = await getActiveBearerToken(options.forceRefreshToken);
+  const authMode = options.authMode ?? 'cookie';
   const url = buildApiUrl(path);
 
   if (options.searchParams) {
@@ -140,8 +240,16 @@ async function apiRequest<TResponse>(
   }
 
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
+    'X-Requested-With': 'XMLHttpRequest',
   };
+  if (options.background) {
+    headers['X-Siska-Background'] = '1';
+  }
+
+  if (authMode === 'bearer') {
+    const token = await getActiveBearerToken(options.forceRefreshToken);
+    headers.Authorization = `Bearer ${token}`;
+  }
 
   let requestBody: BodyInit | undefined;
   if (options.formData) {
@@ -153,6 +261,7 @@ async function apiRequest<TResponse>(
 
   const response = await fetch(url.toString(), {
     method: options.method ?? 'GET',
+    credentials: 'include',
     headers,
     body: requestBody,
     cache: 'no-store',
@@ -160,12 +269,22 @@ async function apiRequest<TResponse>(
   });
 
   if (response.status === 204) {
+    if (
+      typeof window !== 'undefined' &&
+      options.countsAsUserActivity !== false &&
+      !options.background &&
+      authMode !== 'public'
+    ) {
+      window.dispatchEvent(new Event('siska:activity-extended'));
+    }
     return undefined as TResponse;
   }
 
   const requestIdHeader = response.headers.get('x-request-id') ?? 'unknown';
   const retryAfterHeader = response.headers.get('retry-after');
   const retryAfterSeconds = retryAfterHeader ? Number(retryAfterHeader) : null;
+  const sessionStatusHeader =
+    response.headers.get('x-siska-session-status') ?? null;
 
   let jsonPayload: unknown = null;
   try {
@@ -176,6 +295,14 @@ async function apiRequest<TResponse>(
 
   if (!response.ok) {
     const errBody = (jsonPayload ?? {}) as Partial<ApiErrorBody>;
+    const resolvedReason = errBody.reason ?? sessionStatusHeader ?? null;
+    if (
+      response.status === 401 &&
+      !options.suppressUnauthorizedRedirect &&
+      authMode !== 'public'
+    ) {
+      handleUnauthorizedSession(resolvedReason);
+    }
     throw new SiskaApiClientError({
       status: response.status,
       code: errBody.code ?? 'INTERNAL_ERROR',
@@ -187,10 +314,78 @@ async function apiRequest<TResponse>(
       retryAfterSeconds: Number.isFinite(retryAfterSeconds)
         ? retryAfterSeconds
         : null,
+      reason: resolvedReason,
+      sessionStatus: sessionStatusHeader,
     });
   }
 
+  if (
+    typeof window !== 'undefined' &&
+    options.countsAsUserActivity !== false &&
+    !options.background &&
+    authMode !== 'public'
+  ) {
+    window.dispatchEvent(new Event('siska:activity-extended'));
+  }
+
   return jsonPayload as TResponse;
+}
+
+// ── 0. Server Session & SSO Client Auth API (/api/v1/auth/*) ────────────────
+
+export async function fetchAuthSession(options?: {
+  silent?: boolean;
+  signal?: AbortSignal;
+}): Promise<SessionInfoResponse> {
+  return apiRequest<SessionInfoResponse>('/auth/session', {
+    method: 'GET',
+    authMode: 'public',
+    countsAsUserActivity: false,
+    suppressUnauthorizedRedirect: true,
+    searchParams: options?.silent ? { silent: '1' } : undefined,
+    signal: options?.signal,
+  });
+}
+
+export async function createLocalAuthSession(): Promise<SessionInfoResponse> {
+  return apiRequest<SessionInfoResponse>('/auth/local/session', {
+    method: 'POST',
+    authMode: 'bearer',
+    countsAsUserActivity: false,
+    suppressUnauthorizedRedirect: true,
+  });
+}
+
+export async function logoutLocalSession(): Promise<{ loggedOut: boolean }> {
+  return apiRequest<{ loggedOut: boolean }>('/auth/local/logout', {
+    method: 'POST',
+    authMode: 'cookie',
+    countsAsUserActivity: false,
+    suppressUnauthorizedRedirect: true,
+  });
+}
+
+export async function requestFirebaseBridgeToken(): Promise<{
+  customToken: string;
+  uid: string;
+  role: UserRole;
+  authSource: AuthSource;
+  expiresAt: string;
+}> {
+  return apiRequest('/auth/firebase-bridge', {
+    method: 'POST',
+    authMode: 'cookie',
+    countsAsUserActivity: false,
+  });
+}
+
+export async function reportMeaningfulActivity(): Promise<SessionActivityResponse> {
+  return apiRequest<SessionActivityResponse>('/auth/activity', {
+    method: 'POST',
+    authMode: 'cookie',
+    body: {},
+    countsAsUserActivity: true,
+  });
 }
 
 // ── 1. Profile API (/api/v1/profile) ───────────────────────────────────────
@@ -233,6 +428,7 @@ export async function provisionInitialReporterProfile(
 ): Promise<SerializedUserProfile> {
   const profile = await apiRequest<SerializedUserProfile>('/profile', {
     method: 'POST',
+    authMode: 'bearer',
     body: { displayName },
   });
   await auth?.currentUser?.getIdToken(true).catch(() => undefined);
@@ -370,9 +566,12 @@ export async function fetchEvidenceSignedDownloadUrl(
 
 // ── 4. Conversations & Messages API (/api/v1/conversations) ────────────────
 
-export async function fetchConversations(): Promise<PaginatedConversationsResult> {
+export async function fetchConversations(options?: {
+  background?: boolean;
+}): Promise<PaginatedConversationsResult> {
   return apiRequest<PaginatedConversationsResult>('/conversations', {
     method: 'GET',
+    background: options?.background,
   });
 }
 
@@ -400,10 +599,11 @@ export async function updateConversationStatusByAdmin(
 
 export async function markConversationAsRead(
   conversationId: string,
+  options?: { background?: boolean },
 ): Promise<{ conversationId: string; readAt: string; previousReadAt: string | null }> {
   const result = await apiRequest<{ conversationId: string; readAt: string; previousReadAt: string | null }>(
     `/conversations/${encodeURIComponent(conversationId)}/read`,
-    { method: 'POST' },
+    { method: 'POST', background: options?.background },
   );
   emitNotificationsChanged();
   return result;
@@ -411,12 +611,13 @@ export async function markConversationAsRead(
 
 export async function fetchConversationMessages(
   conversationId: string,
-  params?: { cursor?: string | null; limit?: number },
+  params?: { cursor?: string | null; limit?: number; background?: boolean },
 ): Promise<PaginatedMessagesResult> {
   return apiRequest<PaginatedMessagesResult>(
     `/conversations/${encodeURIComponent(conversationId)}/messages`,
     {
       method: 'GET',
+      background: params?.background,
       searchParams: {
         cursor: params?.cursor ?? undefined,
         limit: params?.limit ?? undefined,
@@ -624,6 +825,8 @@ export async function fetchEducationList(params?: {
     `/api/v1/education${qs ? `?${qs}` : ''}`,
     {
       method: 'GET',
+      authMode: 'public',
+      countsAsUserActivity: false,
     },
   );
 }
@@ -635,6 +838,8 @@ export async function fetchEducationDetail(
     `/api/v1/education/${encodeURIComponent(idOrSlug)}`,
     {
       method: 'GET',
+      authMode: 'public',
+      countsAsUserActivity: false,
     },
   );
 }
@@ -698,6 +903,7 @@ export async function fetchNotifications(params?: {
   unreadOnly?: boolean;
   cursor?: string;
   limit?: number;
+  background?: boolean;
 }): Promise<PaginatedNotificationsResult> {
   const q = new URLSearchParams();
   if (params?.unreadOnly) q.set('unreadOnly', 'true');
@@ -709,6 +915,7 @@ export async function fetchNotifications(params?: {
     `/api/v1/notifications${qs ? `?${qs}` : ''}`,
     {
       method: 'GET',
+      background: params?.background,
     },
   );
 }
@@ -718,6 +925,7 @@ export async function fetchUnreadNotificationCount(): Promise<UnreadNotification
     '/api/v1/notifications/unread-count',
     {
       method: 'GET',
+      countsAsUserActivity: false,
     },
   );
 }
@@ -782,6 +990,13 @@ export async function broadcastNotificationByAdmin(input: {
  * melalui autocomplete oleh Tim Frontend dan Tim AI.
  */
 export const siskaApi = {
+  auth: {
+    getSession: fetchAuthSession,
+    createLocalSession: createLocalAuthSession,
+    logoutLocal: logoutLocalSession,
+    requestFirebaseBridge: requestFirebaseBridgeToken,
+    reportActivity: reportMeaningfulActivity,
+  },
   health: {
     check: fetchBackendHealth,
   },

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Menu } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { QuickExit } from "@/components/quick-exit";
+import { withBasePath } from "@/lib/base-path";
 
 export type PublicNavKey = "home" | "layanan" | "education" | "about";
 
@@ -12,7 +13,16 @@ const NAV: { key: PublicNavKey; href: string; label: string }[] = [
   { key: "about", href: "/about", label: "Tentang" },
 ];
 
-export function PublicHeader({ active }: { active?: PublicNavKey }) {
+export function PublicHeader({
+  active,
+  allowRegistration,
+}: {
+  active?: PublicNavKey;
+  allowRegistration?: boolean;
+}) {
+  const showRegistration = allowRegistration ?? false;
+  const ssoLaunchHref = withBasePath("/api/v1/auth/sso/launch");
+
   return (
     <header className="pub-header">
       <div className="pub-header-in">
@@ -26,8 +36,11 @@ export function PublicHeader({ active }: { active?: PublicNavKey }) {
         </nav>
         <div className="pub-cta">
           <QuickExit />
-          <Link href="/login" className="login">Masuk</Link>
-          <Link href="/register" className="btn btn-primary btn-sm">Daftar</Link>
+          <Link href="/login" className="login">Masuk lokal</Link>
+          {showRegistration && (
+            <Link href="/register" className="login">Daftar</Link>
+          )}
+          <a href={ssoLaunchHref} className="btn btn-primary btn-sm">Masuk dengan My-SUKA</a>
           <details className="pub-menu">
             <summary aria-label="Buka menu"><Menu aria-hidden /><span>Menu</span></summary>
             <div className="pub-menu-panel">
@@ -35,8 +48,9 @@ export function PublicHeader({ active }: { active?: PublicNavKey }) {
                 <Link key={n.key} href={n.href} aria-current={active === n.key ? "page" : undefined}>{n.label}</Link>
               ))}
               <hr />
-              <Link href="/login">Masuk</Link>
-              <Link href="/register">Daftar</Link>
+              <a href={ssoLaunchHref}>Masuk dengan My-SUKA</a>
+              <Link href="/login">Masuk lokal</Link>
+              {showRegistration && <Link href="/register">Daftar</Link>}
             </div>
           </details>
         </div>

@@ -2,11 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Bot, RefreshCw, Send } from "lucide-react";
-import { onAuthStateChanged } from "firebase/auth";
 import { SiskaApiClientError, askSiskaAiQuestion } from "@/lib/api-client";
 import { AI_UNAVAILABLE_MESSAGE, formatAiReply } from "@/lib/ai-reply";
 import { AI_CHAT_SESSION_STORAGE_PREFIX } from "@/lib/sso-storage-cleanup";
-import { auth } from "@/lib/firebase/client";
+import { useCurrentUser } from "@/lib/use-current-user";
 
 type Message = {
   id: string;
@@ -90,65 +89,78 @@ export function AiChatPanel() {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
+  const me = useCurrentUser();
   const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!auth) {
+    if (me.loading) {
+      return;
+    }
+
+    const uid = me.live ? me.uid : null;
+    setSessionUserId(uid);
+    setSessionReady(false);
+    setError("");
+
+    if (!uid) {
+      setConversationId(null);
+      setMessages([]);
+      setSuggestionsUsed(false);
       setSessionReady(true);
       return;
     }
 
-    return onAuthStateChanged(auth, (user) => {
-      const uid = user?.uid ?? null;
-      setSessionUserId(uid);
-      setSessionReady(false);
-      setError("");
-
-      if (!uid) {
-        setConversationId(null);
-        setMessages([]);
-        setSuggestionsUsed(false);
-        setSessionReady(true);
-        return;
-      }
-
-      try {
-        const stored = sessionStorage.getItem(`${SESSION_STORAGE_PREFIX}${uid}`);
-        if (stored) {
-          const parsed: unknown = JSON.parse(stored);
-          if (
-            !parsed ||
-            typeof parsed !== "object" ||
-            !("messages" in parsed) ||
-            !Array.isArray(parsed.messages) ||
-            !parsed.messages.every(isStoredMessage) ||
-            !("conversationId" in parsed) ||
-            (parsed.conversationId !== null &&
-              (typeof parsed.conversationId !== "string" ||
-                !/^[\w-]{1,128}$/.test(parsed.conversationId))) ||
-            !("suggestionsUsed" in parsed) ||
-            typeof parsed.suggestionsUsed !== "boolean"
-          ) {
-            throw new Error("Format riwayat percakapan tidak valid.");
-          }
-
-          setMessages(parsed.messages);
-          setConversationId(parsed.conversationId);
-          setSuggestionsUsed(parsed.suggestionsUsed);
-        } else {
-          setMessages([]);
-          setConversationId(null);
-          setSuggestionsUsed(false);
+    try {
+      const stored = sessionStorage.getItem(`${SESSION_STORAGE_PREFIX}${uid}`);
+      if (stored) {
+        const parsed: unknown = JSON.parse(stored);
+        if (
+          !parsed ||
+          typeof parsed !== "object" ||
+          !("messages" in parsed) ||
+          !Array.isArray(parsed.messages) ||
+          !parsed.messages.every(isStoredMessage) ||
+          !("conversationId" in parsed) ||
+          (parsed.conversationId !== null &&
+            (typeof parsed.conversationId !== "string" ||
+              !/^[\w-]{1,128}$/.test(parsed.conversationId))) ||
+          !("suggestionsUsed" in parsed) ||
+          typeof parsed.suggestionsUsed !== "boolean"
+        ) {
+          throw new Error("Format riwayat percakapan tidak valid.");
         }
-      } catch {
+
+        setMessages(parsed.messages);
+        setConversationId(parsed.conversationId);
+        setSuggestionsUsed(parsed.suggestionsUsed);
+      } else {
         setMessages([]);
         setConversationId(null);
         setSuggestionsUsed(false);
-        setError("Riwayat percakapan tidak dapat dibaca. Mulai percakapan baru untuk melanjutkan.");
-      } finally {
-        setSessionReady(true);
       }
-    });
+    } catch {
+      setMessages([]);
+      setConversationId(null);
+      setSuggestionsUsed(false);
+      setError("Riwayat percakapan tidak dapat dibaca. Mulai percakapan baru untuk melanjutkan.");
+    } finally {
+      setSessionReady(true);
+    }
+  }, [me.live, me.loading, me.uid]);
+
+  useEffect(() => {
+    const resetOnEnd = () => {
+      setSessionUserId(null);
+      setConversationId(null);
+      setMessages([]);
+      setSuggestionsUsed(false);
+    };
+    window.addEventListener("siska:before-logout", resetOnEnd);
+    window.addEventListener("siska:session-revoked", resetOnEnd);
+    return () => {
+      window.removeEventListener("siska:before-logout", resetOnEnd);
+      window.removeEventListener("siska:session-revoked", resetOnEnd);
+    };
   }, []);
 
   useEffect(() => {

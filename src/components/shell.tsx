@@ -4,14 +4,17 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { signOut } from "firebase/auth";
 import {
-  Bot, ChevronDown, Copy, FilePlus2, Headset, LayoutGrid, LogOut, Menu, FileText,
+  ArrowLeft, Bot, ChevronDown, Copy, FilePlus2, Headset, LayoutGrid, LogOut, Menu, FileText,
   MessagesSquare, SlidersHorizontal, UserRound,
 } from "lucide-react";
+import { IdleWarningBanner } from "@/components/idle-warning-banner";
 import { Logo } from "@/components/logo";
 import { NotificationCenter } from "@/components/notification-center";
 import { QuickExit } from "@/components/quick-exit";
+import { logoutLocalSession } from "@/lib/api-client";
 import { auth } from "@/lib/firebase";
-import { useCurrentUser } from "@/lib/use-current-user";
+import { clearPrivateSsoClientStorage } from "@/lib/sso-storage-cleanup";
+import { clearClientSessionState, useCurrentUser } from "@/lib/use-current-user";
 import { useUnreadSummary } from "@/lib/use-unread-summary";
 
 type Role = "user" | "admin";
@@ -45,6 +48,9 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   const admin = role === "admin";
   const me = useCurrentUser(admin ? "Petugas" : "Pengguna");
   const displayInitial = admin && !me.live ? "PA" : me.initial;
+  const isMysukaSession = me.authSource === "mysuka";
+  const isLocalSession = !me.loading && me.authSource === "local";
+  const localRoleLabel = me.role === "admin" ? "Petugas" : me.role === "reporter" ? "Pelapor" : admin ? "Petugas" : "Pelapor";
 
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
@@ -54,13 +60,22 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   }, []);
 
   async function logout() {
-    // Lepas seluruh listener Firestore sebelum token Auth dicabut oleh signOut().
+    // Hanya untuk sesi lokal: lepas listener Firestore, cabut sesi server lokal, bersihkan AI chat, lalu signOut Firebase.
     window.dispatchEvent(new Event("siska:before-logout"));
-    try { if (auth) await signOut(auth); } finally { router.replace("/login"); }
+    try {
+      await logoutLocalSession().catch(() => undefined);
+      clearPrivateSsoClientStorage(me.uid ?? auth?.currentUser?.uid ?? null);
+      if (auth) await signOut(auth);
+    } finally {
+      clearClientSessionState();
+      router.replace("/login");
+    }
   }
 
   const isActive = (n: { href: string; exact?: boolean }) =>
-    n.exact ? pathname === n.href : pathname === n.href || pathname.startsWith(n.href + "/");
+    n.exact
+      ? pathname === n.href || pathname === "/dashboard"
+      : pathname === n.href || pathname.startsWith(n.href + "/");
 
   return (
     <div className="shell">
@@ -81,7 +96,17 @@ export function AppShell({ role, children }: { role: Role; children: React.React
           ))}
         </nav>
         <div className="side-foot">
-          <button className="side-logout" onClick={logout}><LogOut aria-hidden /> Keluar dari akun</button>
+          {isMysukaSession ? (
+            <a className="side-logout" href={me.portalDashboardUrl}>
+              <ArrowLeft aria-hidden /> Kembali ke My-SUKA
+            </a>
+          ) : isLocalSession ? (
+            <button className="side-logout" onClick={() => void logout()}><LogOut aria-hidden /> Keluar dari akun</button>
+          ) : (
+            <span className="side-logout" aria-live="polite" style={{ opacity: 0.65, cursor: "default" }}>
+              Memuat sesi…
+            </span>
+          )}
         </div>
       </aside>
 
@@ -97,20 +122,39 @@ export function AppShell({ role, children }: { role: Role; children: React.React
             <span className="topbar-sep" />
             <div className="user-menu" ref={menuRef}>
               <button className="user-btn" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu}>
-                <span className="avatar">{displayInitial}</span>
+                {me.photoUrl ? (
+                  <img src={me.photoUrl} alt={me.name} className="avatar avatar-img" />
+                ) : (
+                  <span className="avatar">{displayInitial}</span>
+                )}
                 <span>{me.name}</span>
                 <ChevronDown size={16} aria-hidden />
               </button>
               {menu && (
                 <div className="menu" role="menu">
+                  <div className="user-meta">
+                    <strong>{me.name}</strong>
+                    <small>{localRoleLabel}{me.nimNip ? ` · ${me.nimNip}` : ""}</small>
+                  </div>
                   {!admin && <Link href="/user/profile" role="menuitem"><UserRound aria-hidden /> Profil dan pengaturan</Link>}
-                  <button role="menuitem" onClick={logout}><LogOut aria-hidden /> Keluar dari akun</button>
+                  {isMysukaSession ? (
+                    <a role="menuitem" href={me.portalDashboardUrl}><ArrowLeft aria-hidden /> Kembali ke My-SUKA</a>
+                  ) : isLocalSession ? (
+                    <button role="menuitem" onClick={() => void logout()}><LogOut aria-hidden /> Keluar dari akun</button>
+                  ) : (
+                    <span role="menuitem" aria-disabled="true" style={{ opacity: 0.65, cursor: "default" }}>
+                      Memuat sesi…
+                    </span>
+                  )}
                 </div>
               )}
             </div>
           </div>
         </header>
-        <main id="isi" className="content">{children}</main>
+        <main id="isi" className="content">
+          <IdleWarningBanner user={me} />
+          {children}
+        </main>
       </div>
     </div>
   );

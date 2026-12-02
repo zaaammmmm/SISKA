@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 import { PublicFooter, PublicHeader } from "@/components/public-chrome";
-import { auth } from "@/lib/firebase";
+import { withBasePath } from "@/lib/base-path";
+import { useCurrentUser } from "@/lib/use-current-user";
 
 const facts = [
   "Hanya kategori dan kronologi yang wajib diisi",
@@ -28,10 +29,20 @@ const statuses = [
 
 export default function Home() {
   const router = useRouter();
+  const me = useCurrentUser();
 
   const handleCreateReport = () => {
-    if (!auth?.currentUser) {
-      router.push("/login?status=login-required");
+    if (me.loading) {
+      window.location.assign(withBasePath("/user/new-report"));
+      return;
+    }
+
+    if (!me.live) {
+      window.location.assign(
+        withBasePath(
+          `/api/v1/auth/sso/launch?return_to=${encodeURIComponent(withBasePath("/user/new-report"))}`,
+        ),
+      );
       return;
     }
 
@@ -40,7 +51,10 @@ export default function Home() {
 
   return (
     <>
-      <PublicHeader active="home" />
+      <PublicHeader
+        active="home"
+        allowRegistration={me.rollout.allowLocalReporterRegistration}
+      />
       <main id="isi">
         <div className="pub-wrap">
           <section className="hero" aria-labelledby="judul">
@@ -129,8 +143,11 @@ export default function Home() {
               <p>Membuat akun tidak mengharuskanmu langsung melapor. Kamu bisa masuk, melihat-lihat, dan melanjutkan nanti.</p>
             </div>
             <div className="row">
-              <Link href="/register" className="btn btn-primary">Buat akun</Link>
-              <Link href="/login" className="btn btn-outline">Masuk</Link>
+              <a href={withBasePath("/api/v1/auth/sso/launch")} className="btn btn-primary">Masuk dengan My-SUKA</a>
+              <Link href="/login" className="btn btn-outline">Masuk lokal</Link>
+              {me.rollout.allowLocalReporterRegistration && (
+                <Link href="/register" className="btn btn-outline">Buat akun</Link>
+              )}
             </div>
           </section>
         </div>

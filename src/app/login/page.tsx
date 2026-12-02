@@ -1,2 +1,17 @@
+import { Suspense } from "react";
 import { LoginPage } from "@/components/auth-pages";
-export default function Page() { return <LoginPage />; }
+import { resolveSsoRolloutFlags } from "@/server/sso/config";
+
+export const dynamic = "force-dynamic";
+
+export default function Page() {
+  const rollout = resolveSsoRolloutFlags();
+  return (
+    <Suspense fallback={null}>
+      <LoginPage
+        allowLocalReporterRegistration={rollout.allowLocalReporterRegistration}
+        allowLocalReporterLogin={rollout.allowLocalReporterLogin}
+      />
+    </Suspense>
+  );
+}

@@ -24,7 +24,9 @@ export async function GET(request: NextRequest) {
   const requestId = resolveRequestId(request);
   const cfg = resolveMysukaSsoConfig();
 
-  const buildUnauthenticatedPayload = (): SessionInfoResponse => ({
+  const buildUnauthenticatedPayload = (
+    sessionStatus?: string | null,
+  ): SessionInfoResponse => ({
     authenticated: false,
     authSource: null,
     profile: null,
@@ -33,6 +35,11 @@ export async function GET(request: NextRequest) {
     remainingIdleSeconds: null,
     expiresAt: null,
     portalDashboardUrl: cfg.portalDashboardUrl,
+    ...(sessionStatus ? { sessionStatus } : {}),
+    rollout: {
+      allowLocalReporterRegistration: cfg.rollout.allowLocalReporterRegistration,
+      allowLocalReporterLogin: cfg.rollout.allowLocalReporterLogin,
+    },
   });
 
   const rawCookie = readCookieFromRequest(request, SSO_COOKIE_NAMES.SESSION);
@@ -71,6 +78,11 @@ export async function GET(request: NextRequest) {
         remainingIdleSeconds: verified.remainingIdleSeconds,
         expiresAt: toIsoDateString(verified.session.expiresAt),
         portalDashboardUrl: cfg.portalDashboardUrl,
+        rollout: {
+          allowLocalReporterRegistration:
+            cfg.rollout.allowLocalReporterRegistration,
+          allowLocalReporterLogin: cfg.rollout.allowLocalReporterLogin,
+        },
       },
       requestId,
       200,
@@ -80,8 +92,13 @@ export async function GET(request: NextRequest) {
       error instanceof ApiError &&
       (error.status === 401 || error.status === 403)
     ) {
+      const statusReason =
+        error.reason ??
+        error.headers?.['X-Siska-Session-Status'] ??
+        error.headers?.['x-siska-session-status'] ??
+        'session_expired';
       const response = jsonSuccess(
-        buildUnauthenticatedPayload(),
+        buildUnauthenticatedPayload(statusReason),
         requestId,
         200,
         error.headers,

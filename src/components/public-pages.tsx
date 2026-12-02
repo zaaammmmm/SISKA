@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Info } from "lucide-react";
 import { PublicFooter, PublicHeader } from "@/components/public-chrome";
+import { withBasePath } from "@/lib/base-path";
 
 const lessons = [
   { id: "1", title: "Fisik", subtitle: "Apa itu kekerasan fisik?", short: "Kontak atau tindakan fisik yang menyakiti atau melanggar batas tubuh.", icon: "01", intro: "Kekerasan fisik adalah tindakan yang menggunakan kekuatan atau kontak tubuh secara tidak diinginkan dan dapat menimbulkan rasa sakit, cedera, atau ketakutan.", examples: ["Memukul, menendang, mendorong, atau mencubit.", "Menahan seseorang agar tidak pergi atau bergerak.", "Menyentuh tubuh tanpa persetujuan."], impact: "Dampaknya dapat berupa cedera, rasa takut, kehilangan rasa aman, atau kesulitan menjalani aktivitas sehari-hari. Setiap orang dapat merespons pengalaman secara berbeda.", action: "Utamakan keselamatan. Jika memungkinkan, menjauh ke tempat aman dan hubungi orang tepercaya atau petugas yang dapat mendampingi." },
@@ -10,15 +11,27 @@ const lessons = [
   { id: "5", title: "Pemaksaan dan relasi kuasa", subtitle: "Ketika pilihan tidak benar-benar bebas", short: "Tekanan, ancaman, atau penyalahgunaan posisi untuk memengaruhi keputusan.", icon: "05", intro: "Pemaksaan terjadi ketika seseorang menggunakan tekanan, ancaman, manipulasi, atau posisi yang lebih berkuasa sehingga pilihan orang lain tidak lagi bebas.", examples: ["Mengaitkan nilai, pekerjaan, kesempatan, atau fasilitas dengan permintaan seksual.", "Mengancam konsekuensi jika seseorang menolak.", "Memanfaatkan ketergantungan, jabatan, atau relasi kuasa."], impact: "Relasi kuasa dapat membuat seseorang merasa tidak punya pilihan, takut kehilangan kesempatan, atau sulit menyampaikan penolakan. Persetujuan yang diberikan karena tekanan bukan persetujuan yang bebas.", action: "Kamu berhak meminta penjelasan dan pendampingan. Pertimbangkan berbicara dengan petugas atau pihak independen yang tepercaya." },
 ];
 
-export function ServicesPage() {
+export function ServicesPage({
+  allowRegistration = false,
+}: {
+  allowRegistration?: boolean;
+} = {}) {
+  const ssoLaunchHref = withBasePath("/api/v1/auth/sso/launch");
   const services = [
-    { title: "Pelaporan yang terarah", desc: "Sampaikan informasi awal secara bertahap. Kamu menentukan detail yang ingin dibagikan.", points: ["Formulir laporan terstruktur", "Lampiran bukti bila diperlukan", "Pantau status dan riwayat tindak lanjut"], href: "/register", cta: "Daftar untuk membuat laporan" },
-    { title: "Informasi pendampingan", desc: "Kenali pilihan dukungan dan cari informasi sebelum menentukan langkah berikutnya.", points: ["Materi tentang bentuk kekerasan dan batas pribadi", "Rujukan sesuai ketersediaan layanan institusi", "Pilihan berbicara langsung dengan petugas"], href: "/education", cta: "Buka materi edukasi" },
-    { title: "Bantuan informasi awal", desc: "SISKA AI menjelaskan alur dan informasi umum layanan. Ia bukan pengganti pendamping profesional.", points: ["Panduan memakai SISKA", "Jawaban berdasarkan dokumen yang disiapkan petugas", "Tidak untuk menceritakan kronologi atau data pribadi"], href: "/education", cta: "Pelajari batasannya" },
+    {
+      title: "Pelaporan yang terarah",
+      desc: "Sampaikan informasi awal secara bertahap. Kamu menentukan detail yang ingin dibagikan.",
+      points: ["Formulir laporan terstruktur", "Lampiran bukti bila diperlukan", "Pantau status dan riwayat tindak lanjut"],
+      href: allowRegistration ? "/register" : ssoLaunchHref,
+      cta: allowRegistration ? "Daftar untuk membuat laporan" : "Masuk dengan My-SUKA untuk melapor",
+      external: !allowRegistration,
+    },
+    { title: "Informasi pendampingan", desc: "Kenali pilihan dukungan dan cari informasi sebelum menentukan langkah berikutnya.", points: ["Materi tentang bentuk kekerasan dan batas pribadi", "Rujukan sesuai ketersediaan layanan institusi", "Pilihan berbicara langsung dengan petugas"], href: "/education", cta: "Buka materi edukasi", external: false },
+    { title: "Bantuan informasi awal", desc: "SISKA AI menjelaskan alur dan informasi umum layanan. Ia bukan pengganti pendamping profesional.", points: ["Panduan memakai SISKA", "Jawaban berdasarkan dokumen yang disiapkan petugas", "Tidak untuk menceritakan kronologi atau data pribadi"], href: "/education", cta: "Pelajari batasannya", external: false },
   ];
   return (
     <>
-      <PublicHeader active="layanan" />
+      <PublicHeader active="layanan" allowRegistration={allowRegistration} />
       <main id="isi" className="pub-wrap">
         <header className="page-top">
           <h1>Bantuan apa yang kamu perlukan?</h1>
@@ -32,17 +45,25 @@ export function ServicesPage() {
               <div>
                 <p>{s.desc}</p>
                 <ul>{s.points.map((pt) => <li key={pt}>{pt}</li>)}</ul>
-                <Link href={s.href} className="link-teal">{s.cta}</Link>
+                {s.external ? (
+                  <a href={s.href} className="link-teal">{s.cta}</a>
+                ) : (
+                  <Link href={s.href} className="link-teal">{s.cta}</Link>
+                )}
               </div>
             </article>
           ))}
           </div>
           <section className="inline-cta">
             <div>
-              <h2>Mulai dengan membaca atau mendaftar.</h2>
-              <p>Membuat akun tidak mengharuskanmu langsung melapor. Kamu bisa masuk, melihat-lihat, dan melanjutkan ketika siap.</p>
+              <h2>{allowRegistration ? "Mulai dengan membaca atau mendaftar." : "Mulai dengan membaca atau masuk melalui My-SUKA."}</h2>
+              <p>Membuat laporan tidak mengharuskanmu menyelesaikannya sekaligus. Kamu bisa masuk, melihat-lihat, dan melanjutkan ketika siap.</p>
             </div>
-            <Link href="/register" className="btn btn-primary">Buat akun</Link>
+            {allowRegistration ? (
+              <Link href="/register" className="btn btn-primary">Buat akun</Link>
+            ) : (
+              <a href={ssoLaunchHref} className="btn btn-primary">Masuk dengan My-SUKA</a>
+            )}
           </section>
         </div>
       </main>
@@ -51,10 +72,14 @@ export function ServicesPage() {
   );
 }
 
-export function PublicEducationPage() {
+export function PublicEducationPage({
+  allowRegistration = false,
+}: {
+  allowRegistration?: boolean;
+} = {}) {
   return (
     <>
-      <PublicHeader active="education" />
+      <PublicHeader active="education" allowRegistration={allowRegistration} />
       <main id="isi" className="pub-wrap">
         <header className="page-top">
           <h1>Kenali bentuknya. Pahami batas dan persetujuan.</h1>
@@ -84,12 +109,18 @@ export function PublicEducationPage() {
   );
 }
 
-export function EducationDetailPage({ id }: { id: string }) {
+export function EducationDetailPage({
+  id,
+  allowRegistration = false,
+}: {
+  id: string;
+  allowRegistration?: boolean;
+}) {
   const lesson = lessons.find((x) => x.id === id);
   if (!lesson) {
     return (
       <>
-        <PublicHeader active="education" />
+        <PublicHeader active="education" allowRegistration={allowRegistration} />
         <main id="isi" className="pub-wrap">
           <header className="page-top">
             <h1>Materi tidak ditemukan</h1>
@@ -105,7 +136,7 @@ export function EducationDetailPage({ id }: { id: string }) {
   const next = Number(id) === 5 ? 1 : Number(id) + 1;
   return (
     <>
-      <PublicHeader active="education" />
+      <PublicHeader active="education" allowRegistration={allowRegistration} />
       <main id="isi" className="pub-wrap">
         <header className="page-top">
           <Link href="/education" className="back"><ArrowLeft size={16} aria-hidden /> Semua materi</Link>
@@ -153,10 +184,15 @@ export function EducationDetailPage({ id }: { id: string }) {
   );
 }
 
-export function AboutPage() {
+export function AboutPage({
+  allowRegistration = false,
+}: {
+  allowRegistration?: boolean;
+} = {}) {
+  const ssoLaunchHref = withBasePath("/api/v1/auth/sso/launch");
   return (
     <>
-      <PublicHeader active="about" />
+      <PublicHeader active="about" allowRegistration={allowRegistration} />
       <main id="isi" className="pub-wrap">
         <header className="page-top">
           <h1>Langkah awal yang lebih jelas. Pilihan tetap di tanganmu.</h1>
@@ -188,7 +224,13 @@ export function AboutPage() {
             <article>
               <h2 style={{ fontSize: "1.25rem" }}>Melapor</h2>
               <p>Sampaikan informasi awal lewat alur pelaporan yang terstruktur.</p>
-              <p style={{ marginTop: 12 }}><Link href="/register" className="link-teal">Mulai pelaporan</Link></p>
+              <p style={{ marginTop: 12 }}>
+                {allowRegistration ? (
+                  <Link href="/register" className="link-teal">Mulai pelaporan</Link>
+                ) : (
+                  <a href={ssoLaunchHref} className="link-teal">Masuk dengan My-SUKA untuk melapor</a>
+                )}
+              </p>
             </article>
             <article>
               <h2 style={{ fontSize: "1.25rem" }}>Bertanya</h2>

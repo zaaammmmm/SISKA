@@ -1,2 +1,13 @@
 import { RegisterPage } from "@/components/auth-pages";
-export default function Page() { return <RegisterPage />; }
+import { resolveSsoRolloutFlags } from "@/server/sso/config";
+
+export const dynamic = "force-dynamic";
+
+export default function Page() {
+  const rollout = resolveSsoRolloutFlags();
+  return (
+    <RegisterPage
+      allowLocalReporterRegistration={rollout.allowLocalReporterRegistration}
+    />
+  );
+}

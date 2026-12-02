@@ -14,15 +14,19 @@ import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signOut,
   updateProfile,
 } from 'firebase/auth';
 import { Logo as Brand } from '@/components/logo';
 import * as Icon from 'lucide-react';
+import { withBasePath } from '@/lib/base-path';
 import { auth } from '@/lib/firebase';
 import {
-  fetchMyProfile,
+  SiskaApiClientError,
+  createLocalAuthSession,
   provisionInitialReporterProfile,
 } from '@/lib/api-client';
+import { applyServerSessionInfo } from '@/lib/use-current-user';
 
 export type AuthPageMode = 'login' | 'register' | 'forget' | 'terms';
 
@@ -126,16 +130,24 @@ export default function AuthPage({ mode }: AuthPageProps) {
       password,
     );
 
-    // Ambil klaim peran dari token terverifikasi atau fallback ke endpoint profil backend
-    const tokenResult = await credential.user.getIdTokenResult();
-    let resolvedRole = tokenResult.claims.role as string | undefined;
-
-    if (!resolvedRole) {
-      const profile = await fetchMyProfile().catch(() => null);
-      resolvedRole = profile?.role;
+    let resolvedRole: string | undefined;
+    try {
+      const sessionInfo = await createLocalAuthSession();
+      applyServerSessionInfo(sessionInfo);
+      resolvedRole = sessionInfo.profile?.role;
+    } catch (err) {
+      await signOut(auth).catch(() => undefined);
+      throw err;
     }
 
-    window.location.href = resolvedRole === 'admin' ? '/admin' : '/user';
+    if (resolvedRole !== 'admin' && resolvedRole !== 'reporter') {
+      await signOut(auth).catch(() => undefined);
+      throw new Error('Akun belum memiliki profil atau peran SISKA yang valid.');
+    }
+
+    window.location.assign(
+      withBasePath(resolvedRole === 'admin' ? '/admin' : '/dashboard'),
+    );
   }
 
   async function handleForgotPassword(): Promise<void> {
@@ -180,11 +192,13 @@ export default function AuthPage({ mode }: AuthPageProps) {
       }
     } catch (error) {
       const errorMessage =
-        mode === 'login'
-          ? GENERIC_LOGIN_ERROR_MESSAGE
-          : error instanceof Error && error.message
-            ? error.message
-            : 'Permintaan belum berhasil. Coba kembali.';
+        error instanceof SiskaApiClientError && (error.status === 401 || error.status === 403)
+          ? error.message
+          : mode === 'login'
+            ? GENERIC_LOGIN_ERROR_MESSAGE
+            : error instanceof Error && error.message
+              ? error.message
+              : 'Permintaan belum berhasil. Coba kembali.';
       showNotice(errorMessage, false);
     } finally {
       setIsSubmitting(false);
@@ -211,6 +225,20 @@ export default function AuthPage({ mode }: AuthPageProps) {
             <TermsAndConditionsSection />
           ) : (
             <form onSubmit={handleSubmit}>
+              {mode === 'login' && (
+                <div style={{ marginBottom: 18 }}>
+                  <a
+                    href={withBasePath('/api/v1/auth/sso/launch')}
+                    className="btn btn-primary"
+                    style={{ width: '100%' }}
+                  >
+                    Masuk dengan My-SUKA
+                  </a>
+                  <div className="sso-divider">
+                    <span>atau login lokal operasional</span>
+                  </div>
+                </div>
+              )}
               {mode === 'register' && (
                 <div className="field">
                   <label htmlFor="auth-full-name">Nama lengkap</label>

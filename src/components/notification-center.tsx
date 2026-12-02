@@ -2,15 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, CheckCheck, ChevronRight } from "lucide-react";
-import { onAuthStateChanged } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import {
   fetchNotifications,
   markAllNotificationsAsRead,
   markNotificationAsRead,
 } from "@/lib/api-client";
+import { useCurrentUser } from "@/lib/use-current-user";
 import { useUnreadSummary } from "@/lib/use-unread-summary";
-import { auth } from "@/lib/firebase";
 import { resolveNotificationTarget, type NotificationRole } from "@/lib/notification-targets";
 import type { SerializedNotificationItem } from "@/types/api";
 
@@ -49,52 +48,53 @@ export function NotificationCenter({ role }: { role: "user" | "admin" }) {
   const [markAllBusy, setMarkAllBusy] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
-  const refreshNotifications = useCallback(async (showLoading = false) => {
-    if (!auth?.currentUser) {
-      setItems([]);
-      setIsLoading(false);
-      return;
-    }
+  const me = useCurrentUser();
+  const activeUid = me.live ? me.uid : null;
+  const activeUidRef = useRef<string | null>(activeUid);
+  activeUidRef.current = activeUid;
 
-    if (showLoading) setIsLoading(true);
-    const requestedUid = auth.currentUser.uid;
-    try {
-      // Daftar dibatasi agar UI tidak mengunduh seluruh riwayat notifikasi.
-      const page = await fetchNotifications({ limit: 20 });
-      // Abaikan respons lama bila akun berubah selama request berlangsung.
-      if (auth.currentUser?.uid !== requestedUid) return;
-      setItems(page.items);
-      setLoadError(false);
-    } catch {
-      if (auth.currentUser?.uid === requestedUid) setLoadError(true);
-    } finally {
-      if (auth.currentUser?.uid === requestedUid) setIsLoading(false);
-    }
-  }, []);
-
-  // Muat daftar saat login/logout.
-  useEffect(() => {
-    if (!auth) {
-      setItems([]);
-      setIsLoading(false);
-      return;
-    }
-    return onAuthStateChanged(auth, (user) => {
-      if (!user) {
+  const refreshNotifications = useCallback(
+    async (showLoading = false, background = false) => {
+      const requestedUid = activeUidRef.current;
+      if (!requestedUid) {
         setItems([]);
         setIsLoading(false);
-        setLoadError(false);
         return;
       }
-      void refreshNotifications(true);
-    });
-  }, [refreshNotifications]);
 
-  // Daftar ikut segar setiap kali badge berubah (pesan/laporan baru, atau sudah dibaca di halaman lain).
+      if (showLoading) setIsLoading(true);
+      try {
+        // Daftar dibatasi agar UI tidak mengunduh seluruh riwayat notifikasi.
+        const page = await fetchNotifications({ limit: 20, background });
+        // Abaikan respons lama bila akun berubah selama request berlangsung.
+        if (activeUidRef.current !== requestedUid) return;
+        setItems(page.items);
+        setLoadError(false);
+      } catch {
+        if (activeUidRef.current === requestedUid) setLoadError(true);
+      } finally {
+        if (activeUidRef.current === requestedUid) setIsLoading(false);
+      }
+    },
+    [],
+  );
+
+  // Muat daftar saat sesi server berubah (login/logout/revoke) tanpa memperpanjang idle timer.
+  useEffect(() => {
+    if (!activeUid) {
+      setItems([]);
+      setIsLoading(false);
+      setLoadError(false);
+      return;
+    }
+    void refreshNotifications(true, true);
+  }, [activeUid, refreshNotifications]);
+
+  // Daftar ikut segar secara background setiap kali badge berubah.
   const summaryKey = `${summary.total}:${summary.reports}:${summary.chats}`;
   useEffect(() => {
-    if (auth?.currentUser) void refreshNotifications(false);
-  }, [summaryKey, refreshNotifications]);
+    if (activeUid) void refreshNotifications(false, true);
+  }, [activeUid, summaryKey, refreshNotifications]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -169,7 +169,7 @@ export function NotificationCenter({ role }: { role: "user" | "admin" }) {
         className="bell"
         onClick={() => {
           setOpen((current) => !current);
-          if (!open) void refreshNotifications(false);
+          if (!open) void refreshNotifications(false, false);
         }}
         aria-label="Kelola notifikasi"
         aria-expanded={open}

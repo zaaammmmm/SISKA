@@ -114,6 +114,12 @@ export async function updateMyProfile(
   requestId: string,
 ): Promise<SerializedUserProfile> {
   const authorized = requireAuthorizedUser(caller);
+  if (authorized.authSource === 'mysuka') {
+    throw ApiError.forbidden(
+      'Profil akun institusi My-SUKA bersifat hanya-baca dan dikelola melalui portal My-SUKA.',
+    );
+  }
+
   const db = getAdminDb();
   const userRef = db.collection('users').doc(authorized.uid);
   const provider = resolveActiveStorageProvider();
@@ -162,6 +168,11 @@ export async function updateMyProfile(
       }
 
       const existingData = snap.data() as UserDocument;
+      if (existingData.authSource === 'mysuka') {
+        throw ApiError.forbidden(
+          'Profil akun institusi My-SUKA bersifat hanya-baca dan dikelola melalui portal My-SUKA.',
+        );
+      }
       const now = new Date();
 
       const updateFields: Record<string, unknown> = {

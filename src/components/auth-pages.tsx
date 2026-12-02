@@ -24,6 +24,7 @@ import {
 import {
   ArrowLeft,
   KeyRound,
+  LogIn,
   Mail,
   MailCheck,
   ShieldCheck,
@@ -32,14 +33,63 @@ import {
 import { Logo } from '@/components/logo';
 import { QuickExit } from '@/components/quick-exit';
 import { Note, PasswordField, TextField } from '@/components/ui';
+import { withBasePath } from '@/lib/base-path';
 import { auth } from '@/lib/firebase';
 import {
-  fetchMyProfile,
+  SiskaApiClientError,
+  createLocalAuthSession,
   provisionInitialReporterProfile,
 } from '@/lib/api-client';
+import { applyServerSessionInfo } from '@/lib/use-current-user';
 
 const GENERIC_LOGIN_ERROR =
   'Email atau password belum sesuai. Silakan periksa kembali.';
+
+const SSO_ERROR_MESSAGES: Record<string, string> = {
+  session_revoked:
+    'Sesi My-SUKA Anda telah berakhir atau dicabut dari portal pusat. Silakan masuk kembali.',
+  session_idle_expired:
+    'Sesi Anda berakhir karena tidak ada aktivitas. Silakan masuk kembali melalui My-SUKA.',
+  session_absolute_expired:
+    'Batas waktu maksimum sesi telah berakhir. Silakan masuk kembali melalui My-SUKA.',
+  session_expired:
+    'Sesi Anda telah berakhir. Silakan masuk kembali melalui My-SUKA.',
+  account_reconciliation_required:
+    'Email akun ini sudah terdaftar secara lokal di SISKA dan memerlukan penautan manual oleh administrator.',
+  access_denied: 'Akses ditolak atau dibatalkan melalui portal My-SUKA.',
+  sso_invalid_state:
+    'Permintaan autentikasi SSO tidak valid atau kedaluwarsa. Silakan coba masuk kembali.',
+  sso_unauthorized:
+    'Kredensial SSO tidak valid. Silakan ulangi login melalui My-SUKA.',
+  central_check_unavailable:
+    'Status sesi pusat My-SUKA belum dapat diverifikasi sementara waktu. Silakan coba masuk kembali.',
+  sso_invalid_request:
+    'Permintaan autentikasi SSO tidak lengkap atau tidak valid. Silakan coba masuk kembali.',
+  sso_failed:
+    'Proses autentikasi My-SUKA belum dapat diselesaikan. Silakan coba kembali.',
+  rate_limited:
+    'Terlalu banyak percobaan login. Silakan tunggu beberapa saat lalu coba lagi.',
+};
+
+function resolveSsoNoticeText(ssoError: string | null, ssoNotice: string | null): {
+  errorText: string;
+  infoText: string;
+} {
+  let errorText = '';
+  if (ssoError) {
+    errorText =
+      SSO_ERROR_MESSAGES[ssoError] ??
+      'Autentikasi SSO My-SUKA belum berhasil. Silakan coba kembali.';
+  }
+
+  let infoText = '';
+  if (ssoNotice === 'registration_disabled') {
+    infoText =
+      'Pendaftaran akun mandiri dinonaktifkan. Silakan masuk menggunakan akun institusi My-SUKA.';
+  }
+
+  return { errorText, infoText };
+}
 
 const AUTH_HIGHLIGHTS = [
   'Didengar tanpa dihakimi',
@@ -97,7 +147,13 @@ function AuthLayout({
 
 /* ------------------------------ Login ------------------------------ */
 
-export function LoginPage() {
+export function LoginPage({
+  allowLocalReporterRegistration = false,
+  allowLocalReporterLogin = false,
+}: {
+  allowLocalReporterRegistration?: boolean;
+  allowLocalReporterLogin?: boolean;
+} = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState('');
@@ -106,6 +162,15 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const requiresLogin = searchParams.get('status') === 'login-required';
+  const { errorText: ssoErrorBanner, infoText: ssoInfoBanner } =
+    resolveSsoNoticeText(
+      searchParams.get('sso_error'),
+      searchParams.get('sso_notice'),
+    );
+  const returnTo = searchParams.get('return_to');
+  const ssoLaunchHref = returnTo
+    ? withBasePath(`/api/v1/auth/sso/launch?return_to=${encodeURIComponent(returnTo)}`)
+    : withBasePath('/api/v1/auth/sso/launch');
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -123,27 +188,26 @@ export function LoginPage() {
         auth,
         remember ? browserLocalPersistence : browserSessionPersistence,
       );
-      const credential = await signInWithEmailAndPassword(
-        auth,
-        normalizedEmail,
-        password,
-      );
+      await signInWithEmailAndPassword(auth, normalizedEmail, password);
 
-      const tokenResult = await credential.user.getIdTokenResult();
-      let resolvedRole = tokenResult.claims.role as string | undefined;
+      const sessionInfo = await createLocalAuthSession();
+      applyServerSessionInfo(sessionInfo);
 
-      if (!resolvedRole) {
-        const profile = await fetchMyProfile().catch(() => null);
-        resolvedRole = profile?.role;
-      }
-
+      const resolvedRole = sessionInfo.profile?.role;
       if (resolvedRole !== 'admin' && resolvedRole !== 'reporter') {
         await signOut(auth);
         setError('Akun belum memiliki profil atau peran SISKA yang valid. Hubungi administrator.');
         return;
       }
-      router.push(resolvedRole === 'admin' ? '/admin' : '/user');
+      router.push(resolvedRole === 'admin' ? '/admin' : '/dashboard');
     } catch (err) {
+      if (err instanceof SiskaApiClientError) {
+        await auth?.signOut().catch(() => undefined);
+        if (err.status === 401 || err.status === 403 || err.status === 429) {
+          setError(err.message);
+          return;
+        }
+      }
       const code = (err as { code?: string })?.code ?? '';
       setError(
         code.includes('network')
@@ -159,61 +223,84 @@ export function LoginPage() {
 
   return (
     <AuthLayout crumb="Masuk">
-      <form className="auth-form" onSubmit={handleSubmit} noValidate={false}>
+      <div className="auth-form">
         {requiresLogin && (
           <p className="alert" role="alert">
             Status: Anda harus login untuk membuat laporan.
           </p>
         )}
+        {ssoErrorBanner && (
+          <p className="alert" role="alert">
+            {ssoErrorBanner}
+          </p>
+        )}
+        {ssoInfoBanner && (
+          <p className="auth-feedback" role="status">
+            {ssoInfoBanner}
+          </p>
+        )}
         <h2>Selamat datang kembali</h2>
-        <p className="sub">Masuk untuk melanjutkan langkahmu bersama SISKA.</p>
-        <TextField
-          label="Email"
-          icon={Mail}
-          type="email"
-          required
-          autoComplete="email"
-          placeholder="nama@contoh.test"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-        <PasswordField
-          label="Password"
-          required
-          autoComplete="current-password"
-          placeholder="Masukkan password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          error={error}
-        />
-        <div className="auth-row">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(event) => setRemember(event.target.checked)}
-            />{' '}
-            Ingat saya di perangkat ini
-          </label>
-          <Link
-            href="/login/forget"
-            className="link-teal"
-            
-          >
-            Lupa password?
-          </Link>
+        <p className="sub">Masuk melalui portal institusi My-SUKA untuk mengakses layanan SISKA.</p>
+        <a href={ssoLaunchHref} className="btn btn-primary sso-cta-btn">
+          <LogIn size={18} aria-hidden /> Masuk dengan My-SUKA
+        </a>
+
+        <div className="sso-divider">
+          <span>
+            {allowLocalReporterLogin
+              ? 'Atau login lokal (pengembangan / petugas)'
+              : 'Login lokal khusus petugas / admin operasional'}
+          </span>
         </div>
-        <button
-          className="btn btn-primary"
-          disabled={busy}
-          
-        >
-          {busy ? 'Memproses…' : 'Masuk'}
-        </button>
-        <p className="auth-alt">
-          Belum punya akun? <Link href="/register">Daftar</Link>
-        </p>
-      </form>
+
+        <form onSubmit={handleSubmit} noValidate={false}>
+          <TextField
+            label="Email"
+            icon={Mail}
+            type="email"
+            required
+            autoComplete="email"
+            placeholder="petugas@siska.test"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+          <PasswordField
+            label="Password"
+            required
+            autoComplete="current-password"
+            placeholder="Masukkan password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            error={error}
+          />
+          <div className="auth-row">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(event) => setRemember(event.target.checked)}
+              />{' '}
+              Ingat saya di perangkat ini
+            </label>
+            <Link href="/login/forget" className="link-teal">
+              Lupa password?
+            </Link>
+          </div>
+          <button
+            type="submit"
+            className="btn btn-outline"
+            disabled={busy}
+            style={{ width: '100%' }}
+          >
+            {busy ? 'Memproses…' : 'Masuk lokal'}
+          </button>
+          {allowLocalReporterRegistration && (
+            <p className="auth-alt">
+              Belum punya akun? <Link href="/register">Daftar</Link>
+            </p>
+          )}
+        </form>
+      </div>
     </AuthLayout>
   );
 }
@@ -227,7 +314,11 @@ interface RegisterFormState {
   confirm: string;
 }
 
-export function RegisterPage() {
+export function RegisterPage({
+  allowLocalReporterRegistration = false,
+}: {
+  allowLocalReporterRegistration?: boolean;
+} = {}) {
   const router = useRouter();
   const [form, setForm] = useState<RegisterFormState>({
     username: '',
@@ -238,6 +329,29 @@ export function RegisterPage() {
   const [agree, setAgree] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+
+  if (!allowLocalReporterRegistration) {
+    return (
+      <AuthLayout crumb="Daftar">
+        <div className="auth-form">
+          <h2>Pendaftaran melalui My-SUKA</h2>
+          <p className="sub">
+            Pendaftaran akun pelapor mandiri di SISKA dinonaktifkan. Gunakan akun
+            institusi melalui portal My-SUKA untuk masuk ke layanan SISKA.
+          </p>
+          <a
+            href={withBasePath('/api/v1/auth/sso/launch')}
+            className="btn btn-primary sso-cta-btn"
+          >
+            <LogIn size={18} aria-hidden /> Masuk dengan My-SUKA
+          </a>
+          <p className="auth-alt">
+            Sudah memiliki akses lokal? <Link href="/login">Masuk di sini</Link>
+          </p>
+        </div>
+      </AuthLayout>
+    );
+  }
 
   const handleFieldChange =
     (field: keyof RegisterFormState) =>
@@ -292,8 +406,15 @@ export function RegisterPage() {
 
       // Provisioning profil reporter dilakukan backend; kegagalan tidak disembunyikan.
       await provisionInitialReporterProfile(trimmedUsername);
-      router.push('/user');
+      const sessionInfo = await createLocalAuthSession();
+      applyServerSessionInfo(sessionInfo);
+      router.push('/dashboard');
     } catch (err) {
+      if (err instanceof SiskaApiClientError && err.status === 403) {
+        await auth?.signOut().catch(() => undefined);
+        setErrors({ form: err.message });
+        return;
+      }
       const code = (err as { code?: string })?.code ?? '';
       setErrors({
         form: code.includes('email-already')
