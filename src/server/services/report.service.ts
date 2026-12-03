@@ -78,7 +78,7 @@ function hasOwnField(obj: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
-// Dekode Dokumen Laporan (Mendukung Full-Encrypted, 2-Field Encrypted, dan Plaintext Lama)
+// Dekode Dokumen Laporan
 export function decodeReportDocument(data: DocumentData): EncryptedReportData {
   if (isEncryptedPayload(data.encryptedData)) {
     const decrypted = decryptJson<Partial<EncryptedReportData>>(data.encryptedData);
@@ -131,7 +131,6 @@ export function decodeReportDocument(data: DocumentData): EncryptedReportData {
     );
   }
 
-  // Fallback kompatibel untuk data lama/seed yang masih tersimpan plaintext
   return {
     reporterId: String(data.reporterId ?? ''),
     category: String(data.category ?? ''),

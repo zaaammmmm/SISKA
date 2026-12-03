@@ -1,4 +1,4 @@
-// Layanan Transaksi SSO (PKCE S256, State, & Anti-Open-Redirect)
+// Layanan Transaksi SSO
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { withBasePath } from '@/lib/base-path';
@@ -81,7 +81,7 @@ function parseTimestampMs(value: unknown): number {
   return new Date(iso).getTime();
 }
 
-// Validasi Path Tujuan Internal (Anti-Open-Redirect)
+// Validasi Tujuan Redirect
 export function validateInternalReturnTo(
   rawReturnTo: string | null | undefined,
   defaultDashboardPath?: string,
@@ -168,7 +168,7 @@ export function buildMysukaLaunchUrl(params: {
   return launchUrl.toString();
 }
 
-// Pembuatan Transaksi SSO Sementara (PKCE S256 + State + Browser Binding)
+// Buat Transaksi SSO
 export async function createSsoTransaction(options?: {
   returnTo?: string | null;
   now?: Date;
@@ -220,7 +220,7 @@ export async function createSsoTransaction(options?: {
   };
 }
 
-// Konsumsi Transaksi SSO Secara Atomik & Sekali Pakai
+// Konsumsi Transaksi SSO
 export async function consumeSsoTransaction(input: {
   state: string;
   browserBindingToken: string | null | undefined;

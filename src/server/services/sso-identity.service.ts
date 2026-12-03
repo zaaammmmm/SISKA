@@ -1,4 +1,4 @@
-// Layanan JIT Provisioning, Pemetaan Identitas My-SUKA, & Rekonsiliasi Admin
+// Layanan Identitas SSO
 
 import type { DocumentData, Query } from 'firebase-admin/firestore';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase/admin';
@@ -141,7 +141,6 @@ async function syncExistingMappedUser(params: {
       patch.photoUrl = profile.photo_url;
     }
 
-    // Invariant: jangan pernah menimpa role lokal maupun status akun dari klaim global
     tx.update(userRef, patch);
 
     const serialized = serializeUserDoc(params.firebaseUid, {
@@ -228,7 +227,7 @@ async function recordReconciliationConflict(params: {
   return reconciliationId;
 }
 
-// Resolusi atau JIT Provisioning Identitas My-SUKA Berdasarkan Claim `sub`
+// Resolusi Identitas My-SUKA
 export async function resolveOrProvisionMysukaUser(
   verifiedJwt: VerifiedHandoffJwtPayload,
   requestId: string,
@@ -253,7 +252,7 @@ export async function resolveOrProvisionMysukaUser(
     });
   }
 
-  // Pemeriksaan Anti-Auto-Link: deteksi akun lokal dengan email sama
+  // Deteksi Konflik Email
   const candidateUidSet = new Set<string>();
   const emailSnap = await firestoreCollections
     .users()
@@ -280,7 +279,6 @@ export async function resolveOrProvisionMysukaUser(
         ? (authProfileSnap.data() as UserDocument)
         : null;
       if (authProfileData && isAnonymousUserRecord(authProfileData)) {
-        // Jalur anonim tidak pernah boleh ditautkan atau dianggap konflik akun institusi
       } else if (!authProfileData || authProfileData.mysukaUserId !== sub) {
         candidateUidSet.add(existingAuthUser.uid);
       }
@@ -308,7 +306,7 @@ export async function resolveOrProvisionMysukaUser(
     throw new SsoReconciliationRequiredError(reconciliationId);
   }
 
-  // Buat akun Firebase Auth tanpa password untuk user institusi baru
+  // Buat Akun Auth
   let createdAuthUser: { uid: string };
   try {
     createdAuthUser = await adminAuth.createUser({
@@ -341,7 +339,6 @@ export async function resolveOrProvisionMysukaUser(
   }
 
   try {
-    // Role lokal awal wajib ditentukan aturan aplikasi ('reporter'), bukan role global IdP
     await adminAuth.setCustomUserClaims(createdAuthUser.uid, {
       role: 'reporter',
     });
@@ -415,7 +412,6 @@ export async function resolveOrProvisionMysukaUser(
       profile: serializeUserDoc(createdAuthUser.uid, txResult.newUser!),
     };
   } catch (error) {
-    // Compensating cleanup jika transaksi gagal atau terjadi race condition commit
     await adminAuth.deleteUser(createdAuthUser.uid).catch(() => undefined);
 
     if (isFirestoreAlreadyExistsError(error)) {
@@ -436,7 +432,7 @@ export async function resolveOrProvisionMysukaUser(
   }
 }
 
-// Daftar Antrean Rekonsiliasi Akun SSO (Admin Only)
+// Daftar Antrean Rekonsiliasi
 export async function listSsoReconciliations(
   caller: AuthenticatedCaller,
   params: PaginationParams & { status?: SsoReconciliationStatus | 'all' },
@@ -485,7 +481,7 @@ export function validateLinkSsoReconciliationInput(
   return { targetUid };
 }
 
-// Penautan Manual Akun Existing ke Identitas My-SUKA oleh Admin
+// Penautan Akun Rekonsiliasi
 export async function linkSsoReconciliationAccount(
   caller: AuthenticatedCaller,
   reconciliationId: string,
@@ -568,7 +564,6 @@ export async function linkSsoReconciliationAccount(
     };
 
     tx.create(mappingRef, newMapping);
-    // Pertahankan seluruh data bisnis & role lokal akun existing
     tx.update(userRef, {
       mysukaUserId: queueData.mysukaUserId,
       updatedAt: now,

@@ -42,7 +42,6 @@ function resolveAllowedRedirectOrigin(
   try {
     canonicalOrigin = new URL(callbackUrl).origin;
   } catch {
-    // Tetap gunakan fallback origin terpercaya
   }
 
   if (process.env.NODE_ENV !== 'production') {
@@ -55,7 +54,6 @@ function resolveAllowedRedirectOrigin(
         return reqUrl.origin;
       }
     } catch {
-      // Abaikan URL permintaan yang tidak valid
     }
   }
 
@@ -83,7 +81,6 @@ export async function GET(request: NextRequest) {
   try {
     callbackUrl = resolveMysukaSsoConfig().callbackUrl;
   } catch {
-    // Tetap gunakan fallback aman
   }
   const origin = resolveAllowedRedirectOrigin(request, callbackUrl);
 

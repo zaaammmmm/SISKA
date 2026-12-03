@@ -171,12 +171,10 @@ export async function getUnreadNotificationCount(
     const targetId = typeof data.targetId === 'string' && data.targetId ? data.targetId : null;
 
     if (data.targetType === 'report') {
-      // Tanpa targetId tetap terhitung (per notifikasi) agar tidak hilang dari badge.
       reportTargets.add(targetId ?? `notif:${doc.id}`);
     } else if (data.targetType === 'conversation') {
       const senderUid =
         typeof data.senderUid === 'string' && data.senderUid ? data.senderUid : null;
-      // Notifikasi lama tanpa senderUid dihitung per percakapan.
       chatSources.add(senderUid ? `user:${senderUid}` : `conv:${targetId ?? doc.id}`);
     } else {
       otherCount += 1;

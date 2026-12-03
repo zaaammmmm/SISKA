@@ -1,4 +1,4 @@
-// Konfigurasi Integrasi My-SUKA SSO (HANYA Server)
+// Konfigurasi My-SUKA SSO
 
 import { withBasePath } from '@/lib/base-path';
 import { ApiError } from '@/server/errors/api-error';
@@ -336,12 +336,12 @@ function buildConfigAndErrors(): {
   };
 }
 
-// Resolusi Konfigurasi SSO (Aman untuk Pemeriksaan Kesiapan)
+// Resolusi Konfigurasi SSO
 export function resolveMysukaSsoConfig(): MysukaSsoConfig {
   return buildConfigAndErrors().config;
 }
 
-// Resolusi Wajib Konfigurasi SSO (Fail-Fast pada Alur SSO)
+// Wajib Konfigurasi SSO
 export function requireMysukaSsoConfig(): RequiredMysukaSsoConfig {
   const { config, validationErrors } = buildConfigAndErrors();
 

@@ -1,4 +1,4 @@
-// Ekspor Modul Protokol & Layanan My-SUKA SSO
+// Ekspor Modul SSO
 
 export * from '@/server/sso/config';
 export * from '@/server/sso/transaction.service';

@@ -27,7 +27,7 @@ import {
 } from '@/server/sso/session.service';
 import type { SessionActivityResponse } from '@/types/api';
 
-// POST /api/v1/auth/activity (Konfirmasi aktivitas manusia bermakna dengan otoritas waktu server)
+// POST /api/v1/auth/activity
 export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   const rawCookie = readCookieFromRequest(request, SSO_COOKIE_NAMES.SESSION);

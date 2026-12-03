@@ -99,7 +99,7 @@ export function validateBroadcastNotificationInput(
   };
 }
 
-// ── Tandai notifikasi dibaca berdasarkan target (aksi pengguna: buka laporan/edukasi) ──
+// Tandai Baca Target
 export const READ_BY_TARGET_TYPES = ['report', 'education'] as const;
 export type ReadByTargetType = (typeof READ_BY_TARGET_TYPES)[number];
 

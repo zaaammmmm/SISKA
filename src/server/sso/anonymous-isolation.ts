@@ -1,4 +1,4 @@
-// Guardrail Isolasi Identitas Anonim vs Domain Institusi SSO (Contract §10 & Integration §0, §5, §11)
+// Isolasi Identitas Anonim
 
 import { ApiError } from '@/server/errors/api-error';
 import type {
@@ -13,7 +13,7 @@ if (typeof window !== 'undefined') {
   );
 }
 
-// Deteksi apakah dokumen pengguna termasuk jalur anonim SISKA
+// Cek Pengguna Anonim
 export function isAnonymousUserRecord(
   user: Partial<UserDocument> | null | undefined,
 ): boolean {
@@ -22,7 +22,7 @@ export function isAnonymousUserRecord(
   );
 }
 
-// Deteksi apakah dokumen laporan termasuk jalur anonim SISKA
+// Cek Laporan Anonim
 export function isAnonymousReportRecord(
   report: Partial<ReportDocument> | null | undefined,
 ): boolean {
@@ -32,14 +32,14 @@ export function isAnonymousReportRecord(
   );
 }
 
-// Deteksi apakah dokumen sesi menandai jalur anonim SISKA
+// Cek Sesi Anonim
 export function isAnonymousSessionRecord(
   session: Partial<SiskaSessionDocument> | null | undefined,
 ): boolean {
   return Boolean(session && session.identityChannel === 'anonymous');
 }
 
-// Penegakan Invariant: Identitas anonim dilarang keras diproses/ditautkan oleh alur SSO
+// Validasi Identitas Institusi
 export function assertInstitutionIdentityEligibleForSso(
   user: Partial<UserDocument> | null | undefined,
 ): void {

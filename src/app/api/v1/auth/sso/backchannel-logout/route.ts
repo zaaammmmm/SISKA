@@ -98,7 +98,7 @@ async function extractBackchannelLogoutToken(request: Request): Promise<string> 
   throw ApiError.validation('Parameter logout_token wajib disertakan.');
 }
 
-// POST /api/v1/auth/sso/backchannel-logout (Server-to-Server, tanpa CSRF cookie)
+// POST /api/v1/auth/sso/backchannel-logout
 export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {

@@ -1,4 +1,4 @@
-// Verifikasi Token Firebase & Sesi Server SISKA
+// Verifikasi Token & Sesi
 
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase/admin';
@@ -55,7 +55,7 @@ export function extractBearerToken(request: Request): string {
   return match[1];
 }
 
-// Verifikasi Identitas Pemanggil via Firebase Bearer Token
+// Verifikasi Bearer Token
 export async function verifyBearerToken(
   request: Request,
   options?: { sensitiveOperation?: boolean; requestId?: string },
@@ -69,7 +69,6 @@ export async function verifyBearerToken(
     throw ApiError.unauthenticated('Token autentikasi tidak valid, telah kedaluwarsa, atau telah dicabut.');
   }
 
-  // Jika token berasal dari Firebase bridge terikat sesi SSO, wajib pastikan sesi server & pusat masih aktif
   const siskaSid =
     typeof decoded.siskaSid === 'string' && decoded.siskaSid.trim().length > 0
       ? decoded.siskaSid.trim()
@@ -105,7 +104,6 @@ export async function verifyBearerToken(
       userDoc = userSnap.data() as UserDocument;
     }
   } catch {
-    // Abaikan kegagalan baca tambahan jika tidak tersedia
   }
 
   if (userDoc?.status === 'disabled') {
@@ -121,7 +119,6 @@ export async function verifyBearerToken(
       ? 'reporter'
       : null;
 
-  // SEC: Tutup celah bypass IdP melalui token Bearer Firebase mentah (tanpa siskaSid).
   if (!siskaSid) {
     if (userDoc?.authSource === 'mysuka' && resolvedRole !== 'admin') {
       throw ApiError.forbidden(
@@ -176,7 +173,7 @@ export async function verifyBearerToken(
   };
 }
 
-// Verifikasi Terpadu (Prioritas Server-Side Session Cookie, Fallback Bearer Token)
+// Verifikasi Sesi Terpadu
 export async function verifyRequestAuth(
   request: Request,
   options?: {
@@ -236,7 +233,7 @@ export async function verifyRequestAuth(
   });
 }
 
-// Verifikasi Token/Sesi Opsional
+// Verifikasi Sesi Opsional
 export async function tryVerifyBearerToken(
   request: Request,
 ): Promise<AuthenticatedCaller | null> {

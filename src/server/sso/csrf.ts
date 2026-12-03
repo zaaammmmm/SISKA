@@ -1,4 +1,4 @@
-// Proteksi CSRF untuk Endpoint Berbasis Cookie Sesi
+// Proteksi CSRF
 
 import { ApiError } from '@/server/errors/api-error';
 import {
@@ -25,7 +25,7 @@ function tryParseOrigin(rawUrl: string | null | undefined): string | null {
   }
 }
 
-// Resolusi Origin Terpercaya untuk CSRF & CORS Allowlist (Tanpa Wildcard)
+// Resolusi Origin Diizinkan
 export function resolveAllowedOrigins(
   request: Request,
   config?: MysukaSsoConfig,
@@ -64,7 +64,6 @@ export function resolveAllowedOrigins(
         allowedOrigins.add(parsed.origin);
       }
     } catch {
-      // Abaikan origin tidak valid
     }
   }
 
@@ -80,7 +79,6 @@ export function resolveAllowedOrigins(
           allowedOrigins.add(requestOrigin);
         }
       } catch {
-        // Abaikan origin tidak valid
       }
     }
   }
@@ -88,7 +86,7 @@ export function resolveAllowedOrigins(
   return allowedOrigins;
 }
 
-// Bangun Header CORS Allowlist Eksplisit (Tanpa Wildcard + Credentials)
+// Header CORS Allowlist
 export function buildCorsHeaders(
   request: Request,
   config?: MysukaSsoConfig,
@@ -137,7 +135,7 @@ export function applyCorsHeaders<T extends Response>(
   return response;
 }
 
-// Validasi Request Mutasi Berbasis Cookie Terhadap CSRF
+// Validasi Request CSRF
 export function assertValidCsrfRequest(
   request: Request,
   config?: MysukaSsoConfig,

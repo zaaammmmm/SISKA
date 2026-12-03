@@ -1,4 +1,4 @@
-// Layanan Validasi Status Sesi Pusat & Sinkronisasi Aktivitas Idle My-SUKA (T5.2 & T5.3)
+// Layanan Sesi Pusat
 
 import { firestoreCollections, toIsoStringOrNull } from '@/lib/firebase/firestore';
 import { ApiError } from '@/server/errors/api-error';
@@ -163,7 +163,7 @@ async function revokeLocallyDueToCentralStatus(
   );
 }
 
-// Validasi Status Sesi Pusat My-SUKA (Interval 1-5 Menit & Operasi Sensitif)
+// Validasi Sesi Pusat
 export async function ensureCentralSessionActive(input: {
   sessionHash: string;
   session: SiskaSessionDocument;
@@ -257,7 +257,7 @@ export async function ensureCentralSessionActive(input: {
   };
 }
 
-// Sinkronisasi Aktivitas Manusia ke Pusat My-SUKA (Server-to-Server, Throttled)
+// Sinkronisasi Aktivitas Pusat
 export async function syncCentralSessionActivity(input: {
   sessionHash: string;
   session: SiskaSessionDocument;

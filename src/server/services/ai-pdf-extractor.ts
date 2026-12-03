@@ -3,7 +3,7 @@ import { ApiError } from '@/server/errors/api-error';
 
 export const AI_PDF_MAX_TEXT_CHARS = 300_000;
 
-// Pemisah halaman: dibaca ai-service agar nomor halaman, header/footer, dan Pasal/BAB diproses sama seperti notebook
+// Pemisah Halaman PDF
 export const PAGE_BREAK = '\f';
 
 interface Piece {
@@ -13,7 +13,7 @@ interface Piece {
   width: number;
 }
 
-// Susun ulang baris dari posisi teks (atas ke bawah, kiri ke kanan) agar struktur Pasal/BAB tetap terbaca
+// Susun Baris Teks
 function pageLines(items: ReadonlyArray<unknown>): string {
   const pieces: Piece[] = [];
   for (const item of items) {
@@ -53,8 +53,6 @@ export async function extractAiPdfText(
   bytes: Uint8Array,
   title: string,
 ): Promise<string> {
-  // pdfjs-dist 4.10.x membutuhkan Node.js >=20; proyek SISKA menetapkan Node.js >=22.
-  // Buat task di dalam try agar error sinkron dari PDF.js juga tertangani.
   let task: ReturnType<typeof getDocument> | null = null;
 
   try {
@@ -105,8 +103,6 @@ export async function extractAiPdfText(
   } catch (error) {
     if (error instanceof ApiError) throw error;
 
-    // Jangan tampilkan detail parser kepada pengguna, tetapi simpan penyebab aslinya
-    // agar error kompatibilitas Node/PDF.js, font, dan struktur PDF dapat dibedakan.
     const cause = error instanceof Error ? error : new Error(String(error));
     console.error(
       JSON.stringify({
@@ -129,7 +125,6 @@ export async function extractAiPdfText(
       try {
         await task.destroy();
       } catch (error) {
-        // Kegagalan cleanup tidak boleh menimpa error ekstraksi yang sebenarnya.
         const cause = error instanceof Error ? error : new Error(String(error));
         console.warn(
           JSON.stringify({

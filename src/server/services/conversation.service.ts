@@ -71,7 +71,6 @@ function resolveEncryptedText(value: unknown, fieldLabel: string): string | null
     return decryptText(value);
   }
   if (typeof value === 'string') {
-    // Fallback kompatibel untuk data lama/seed yang masih tersimpan plaintext
     return value;
   }
   throw ApiError.internal(
@@ -600,8 +599,6 @@ export async function markConversationAsRead(
   assertCanAccessConversation(caller, conversation, 'read');
   const now = new Date();
   const receiptRef = conversationRef.collection('readReceipts').doc(caller.uid);
-  // Waktu baca sebelumnya dikembalikan agar UI bisa memasang pembatas "N pesan belum terbaca"
-  // tepat di antara pesan lama dan pesan yang baru dibuka.
   const previousReceipt = await receiptRef.get();
   const previousReadAt = previousReceipt.exists
     ? toIsoStringOrNull(previousReceipt.data()?.readAt)

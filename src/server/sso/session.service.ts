@@ -1,4 +1,4 @@
-// Layanan Sesi Lokal Server-Side & Manajemen Cookie SISKA
+// Layanan Sesi Server
 
 import { getBasePath } from '@/lib/base-path';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase/admin';
@@ -57,7 +57,7 @@ function parseTimestampMs(value: unknown): number {
   return new Date(iso).getTime();
 }
 
-// ── Utilitas Cookie HTTP ───────────────────────────────────────────────────
+// Utilitas Cookie HTTP
 
 export function parseCookieHeader(
   cookieHeader: string | null,
@@ -213,7 +213,7 @@ export function clearTransactionCookie(
   );
 }
 
-// ── Siklus Hidup Sesi Server-Side (siskaSessions) ──────────────────────────
+// Siklus Hidup Sesi
 
 export async function createSiskaSession(input: {
   uid: string;
@@ -424,8 +424,6 @@ export async function verifySiskaSessionToken(
   }
 
   const effectiveRole: UserRole = user.role ?? session.role;
-  // SEC-F13: Otoritas admin wajib terverifikasi oleh Firebase Auth Custom Claim,
-  // tidak pernah hanya dari dokumen Firestore users/{uid}.role.
   let claimVerified = effectiveRole !== 'admin';
   if (effectiveRole === 'admin') {
     try {
@@ -510,7 +508,7 @@ export async function rotateSiskaSession(
   return created;
 }
 
-// Cabut Sesi SSO My-SUKA Berdasarkan `sub` (dan Opsional `sid`) — Tidak Menyentuh Sesi `local`
+// Cabut Sesi Subjek
 export async function revokeMysukaSessionsBySubject(input: {
   mysukaUserId: string;
   mysukaSid?: string | null;

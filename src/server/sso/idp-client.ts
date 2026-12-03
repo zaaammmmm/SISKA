@@ -1,4 +1,4 @@
-// Client Server-to-Server untuk Penukaran Authorization Code My-SUKA
+// Client IdP My-SUKA
 
 import { ApiError } from '@/server/errors/api-error';
 import {
@@ -19,7 +19,7 @@ export interface SsoCodeExchangeResult {
   expiresIn: number;
 }
 
-// Penukaran Authorization Code ke Handoff JWT melalui POST /api/sso/exchange
+// Penukaran Authorization Code
 export async function exchangeAuthorizationCode(input: {
   code: string;
   codeVerifier: string;

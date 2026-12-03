@@ -1,4 +1,4 @@
-// Layanan Proteksi Replay JWT (jti Store Atomik)
+// Proteksi Replay JTI
 
 import { firestoreCollections } from '@/lib/firebase/firestore';
 import { ApiError } from '@/server/errors/api-error';
@@ -18,7 +18,7 @@ export interface ConsumeJtiResult {
   alreadyUsed: boolean;
 }
 
-// Deteksi Error Dokumen Sudah Ada (gRPC Firestore & Test Mock)
+// Cek Error Duplikat
 export function isFirestoreAlreadyExistsError(error: unknown): boolean {
   if (!error || typeof error !== 'object') {
     return false;
@@ -37,7 +37,7 @@ export function isFirestoreAlreadyExistsError(error: unknown): boolean {
   return /already exists/i.test(msg);
 }
 
-// Konsumsi Klaim jti Secara Atomik Sekali Pakai
+// Konsumsi Klaim JTI
 export async function consumeJtiOnce(input: {
   jti: string;
   purpose: JtiPurpose;
@@ -76,7 +76,7 @@ export async function consumeJtiOnce(input: {
   }
 }
 
-// Penegakan Anti-Replay untuk Handoff JWT (Tolak Keras jika Pernah Dipakai)
+// Validasi Handoff JTI
 export async function assertFreshHandoffJti(input: {
   jti: string;
   sub: string;
@@ -96,7 +96,7 @@ export async function assertFreshHandoffJti(input: {
   }
 }
 
-// Pencatatan Idempoten Event Back-Channel Logout
+// Catat Logout JTI
 export async function recordBackchannelLogoutJti(input: {
   jti: string;
   sub: string;

@@ -1,4 +1,4 @@
-// Utilitas Enkripsi Lapisan Aplikasi (AES-256-GCM — Hanya Server)
+// Enkripsi AES-256-GCM
 
 import {
   createCipheriv,

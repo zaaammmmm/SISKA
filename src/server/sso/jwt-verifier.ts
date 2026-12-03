@@ -1,4 +1,4 @@
-// Verifikator JWT RS256 & JWKS Cache dengan Dukungan Rotasi Key
+// Verifikator JWT RS256
 
 import { createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { ApiError } from '@/server/errors/api-error';
@@ -147,14 +147,13 @@ function parseJwksKeyMap(payload: unknown): Map<string, KeyObject> {
         keysByKid.set(jwk.kid.trim(), publicKey);
       }
     } catch {
-      // Abaikan entri JWK yang rusak dan lanjutkan memproses key lainnya
     }
   }
 
   return keysByKid;
 }
 
-// Ambil Public Key JWKS (Auto-Refresh saat Rotasi kid)
+// Ambil Key JWKS
 export async function fetchJwksKeyByKid(params: {
   jwksUrl: string;
   kid: string;
@@ -343,7 +342,7 @@ function validateCommonJwtClaims(
   };
 }
 
-// Verifikasi Penuh 12 Kriteria Handoff JWT RS256 My-SUKA (Contract §6.3)
+// Verifikasi Handoff JWT
 export async function verifyMysukaHandoffJwt(
   token: string,
   options?: {
@@ -434,7 +433,7 @@ export async function verifyMysukaHandoffJwt(
   };
 }
 
-// Verifikasi Token Back-Channel Logout RS256 My-SUKA (Contract §9.4)
+// Verifikasi Logout JWT
 export async function verifyMysukaBackchannelLogoutJwt(
   token: string,
   options?: {

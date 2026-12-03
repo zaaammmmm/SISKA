@@ -387,7 +387,7 @@ export const BACKEND_API_MANIFEST: readonly BackendEndpointDescriptor[] = [
     description: 'Mengirimkan notifikasi serentak (broadcast) ke seluruh pelapor atau seluruh pengguna.',
   },
 
-  // Autentikasi & Integrasi My-SUKA SSO v1.1.0
+  // Autentikasi & SSO
   {
     id: 'auth.sso.launch',
     method: 'GET',
