@@ -15,6 +15,9 @@ export type SsoReconciliationStatus = (typeof SSO_RECONCILIATION_STATUSES)[numbe
 export const IDENTITY_CHANNELS = ['institution', 'anonymous'] as const;
 export type IdentityChannel = (typeof IDENTITY_CHANNELS)[number];
 
+export const ALIAS_ONBOARDING_STATUSES = ['pending', 'completed', 'skipped'] as const;
+export type AliasOnboardingStatus = (typeof ALIAS_ONBOARDING_STATUSES)[number];
+
 export const REPORT_STATUSES = [
   'submitted',
   'under_review',
@@ -92,6 +95,9 @@ export interface UserDocument {
   profileSyncedAt?: Date | string | null;
   isAnonymous?: boolean;
   identityChannel?: IdentityChannel;
+  chatAlias?: string | null;
+  aliasOnboardingStatus?: AliasOnboardingStatus | null;
+  aliasUpdatedAt?: Date | string | null;
 }
 
 export interface MysukaIdentityMappingDocument {

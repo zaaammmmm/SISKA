@@ -149,3 +149,47 @@ export async function validateMultipartUpdateProfileInput(
     },
   };
 }
+
+export type UpdateProfileAliasInput =
+  | { action: 'set'; chatAlias: string }
+  | { action: 'skip' };
+
+const UPDATE_PROFILE_ALIAS_ALLOWED_KEYS = ['action', 'chatAlias'] as const;
+
+// Validasi Nama Samaran
+export function validateUpdateProfileAliasInput(
+  payload: Record<string, unknown>,
+): UpdateProfileAliasInput {
+  assertAllowlistedKeys(
+    payload,
+    UPDATE_PROFILE_ALIAS_ALLOWED_KEYS,
+    'pembaruan nama samaran',
+  );
+
+  if (payload.action === 'skip') {
+    if (
+      payload.chatAlias !== undefined &&
+      payload.chatAlias !== null &&
+      payload.chatAlias !== ''
+    ) {
+      const msg = "Field 'chatAlias' tidak boleh diisi saat melewati onboarding.";
+      throw ApiError.validation(msg, { chatAlias: msg });
+    }
+    return { action: 'skip' };
+  }
+
+  if (payload.action === 'set') {
+    const rawAlias = validateRequiredString(payload.chatAlias, 'chatAlias', {
+      minLength: 2,
+      maxLength: 50,
+    });
+    if (/[\r\n\t\0]/.test(rawAlias)) {
+      const msg = "Field 'chatAlias' mengandung karakter yang tidak diizinkan.";
+      throw ApiError.validation(msg, { chatAlias: msg });
+    }
+    return { action: 'set', chatAlias: rawAlias };
+  }
+
+  const msg = "Field 'action' harus bernilai 'set' atau 'skip'.";
+  throw ApiError.validation(msg, { action: msg });
+}

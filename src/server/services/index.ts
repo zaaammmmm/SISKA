@@ -52,6 +52,7 @@ export {
 export {
   getMyProfile,
   updateMyProfile,
+  updateMyChatAlias,
   provisionReporterProfile,
   serializeUserDoc,
 } from '@/server/services/profile.service';

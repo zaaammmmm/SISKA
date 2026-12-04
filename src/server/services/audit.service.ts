@@ -23,6 +23,8 @@ export type { PaginatedAuditEventsResult, SerializedAuditEvent };
 export type AuditAction =
   | 'user.role_provisioned'
   | 'user.profile_updated'
+  | 'user.alias_updated'
+  | 'user.alias_onboarding_skipped'
   | 'report.created'
   | 'report.status_changed'
   | 'evidence.uploaded'

@@ -57,6 +57,15 @@ export const BACKEND_API_MANIFEST: readonly BackendEndpointDescriptor[] = [
     rateLimitPolicy: 'PROFILE_UPDATE',
     description: 'Memperbarui subset profil yang diizinkan (`displayName`, avatar) untuk akun lokal.',
   },
+  {
+    id: 'profile.alias.update',
+    method: 'PATCH',
+    path: '/api/v1/profile/alias',
+    allowedRoles: ['reporter', 'admin'],
+    ownershipRule: 'Self only (`uid` dari sesi/token); menyimpan `chatAlias` atau status onboarding `skipped` untuk akun My-SUKA maupun lokal',
+    rateLimitPolicy: 'PROFILE_ALIAS',
+    description: 'Mengatur nama samaran chat lokal SISKA atau melewati langkah onboarding nama samaran.',
+  },
 
   // Laporan & Status
   {

@@ -1,6 +1,7 @@
 // Kontrak DTO API
 
 import type {
+  AliasOnboardingStatus,
   AuditEventDocument,
   AuthSource,
   ConversationStatus,
@@ -58,6 +59,8 @@ export interface SerializedUserProfile {
   nimNip?: string | null;
   faculty?: string | null;
   department?: string | null;
+  chatAlias?: string | null;
+  aliasOnboardingStatus?: AliasOnboardingStatus | null;
 }
 
 // DTO Sesi & Rekonsiliasi SSO

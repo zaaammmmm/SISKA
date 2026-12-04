@@ -26,13 +26,18 @@ import {
   recordAuditEventInTransaction,
 } from '@/server/services/audit.service';
 import { extensionForEvidenceType } from '@/server/validators/evidence.validator';
-import type { UpdateProfileInput } from '@/server/validators/profile.validator';
-import type { SerializedUserProfile } from '@/types/api';
 import type {
-  AuthSource,
-  UserAccountStatus,
-  UserDocument,
-  UserRole,
+  UpdateProfileAliasInput,
+  UpdateProfileInput,
+} from '@/server/validators/profile.validator';
+import type { SerializedUserProfile } from '@/types/api';
+import {
+  ALIAS_ONBOARDING_STATUSES,
+  type AliasOnboardingStatus,
+  type AuthSource,
+  type UserAccountStatus,
+  type UserDocument,
+  type UserRole,
 } from '@/types/domain';
 
 export type { SerializedUserProfile };
@@ -72,6 +77,21 @@ export function serializeUserDoc(
     data.status === 'active' || data.status === 'disabled'
       ? (data.status as UserAccountStatus)
       : undefined;
+  const chatAlias =
+    typeof data.chatAlias === 'string' && data.chatAlias.trim().length > 0
+      ? data.chatAlias.trim()
+      : data.chatAlias === null
+        ? null
+        : undefined;
+  const aliasOnboardingStatus =
+    typeof data.aliasOnboardingStatus === 'string' &&
+    (ALIAS_ONBOARDING_STATUSES as readonly string[]).includes(
+      data.aliasOnboardingStatus,
+    )
+      ? (data.aliasOnboardingStatus as AliasOnboardingStatus)
+      : data.aliasOnboardingStatus === null
+        ? null
+        : undefined;
 
   return {
     uid: String(data.uid ?? uid),
@@ -88,6 +108,8 @@ export function serializeUserDoc(
     ...(data.department !== undefined
       ? { department: data.department ?? null }
       : {}),
+    ...(chatAlias !== undefined ? { chatAlias } : {}),
+    ...(aliasOnboardingStatus !== undefined ? { aliasOnboardingStatus } : {}),
   };
 }
 
@@ -262,4 +284,81 @@ export async function provisionReporterProfile(
     .catch(() => undefined);
 
   return serializeUserDoc(caller.uid, newProfile);
+}
+
+// Pembaruan Nama Samaran
+export async function updateMyChatAlias(
+  caller: AuthenticatedCaller,
+  input: UpdateProfileAliasInput,
+  requestId: string,
+): Promise<SerializedUserProfile> {
+  const authorized = requireAuthorizedUser(caller);
+  const db = getAdminDb();
+  const userRef = db.collection('users').doc(authorized.uid);
+
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    if (!snap.exists) {
+      throw ApiError.notFound(INDISTINGUISHABLE_NOT_FOUND_MESSAGE);
+    }
+
+    const existingData = snap.data() as UserDocument;
+    const now = new Date();
+
+    if (input.action === 'set') {
+      const updateFields: Record<string, unknown> = {
+        chatAlias: input.chatAlias,
+        aliasOnboardingStatus: 'completed',
+        aliasUpdatedAt: now,
+        updatedAt: now,
+      };
+      tx.update(userRef, updateFields);
+      recordAuditEventInTransaction(tx, {
+        actorUid: authorized.uid,
+        action: 'user.alias_updated',
+        targetType: 'user',
+        targetId: authorized.uid,
+        requestId,
+        occurredAt: now,
+      });
+      return serializeUserDoc(authorized.uid, {
+        ...existingData,
+        ...updateFields,
+      });
+    }
+
+    const hasExistingAlias =
+      typeof existingData.chatAlias === 'string' &&
+      existingData.chatAlias.trim().length > 0;
+    if (hasExistingAlias) {
+      if (existingData.aliasOnboardingStatus !== 'completed') {
+        tx.update(userRef, {
+          aliasOnboardingStatus: 'completed',
+          updatedAt: now,
+        });
+      }
+      return serializeUserDoc(authorized.uid, {
+        ...existingData,
+        aliasOnboardingStatus: 'completed',
+      });
+    }
+
+    const updateFields: Record<string, unknown> = {
+      aliasOnboardingStatus: 'skipped',
+      updatedAt: now,
+    };
+    tx.update(userRef, updateFields);
+    recordAuditEventInTransaction(tx, {
+      actorUid: authorized.uid,
+      action: 'user.alias_onboarding_skipped',
+      targetType: 'user',
+      targetId: authorized.uid,
+      requestId,
+      occurredAt: now,
+    });
+    return serializeUserDoc(authorized.uid, {
+      ...existingData,
+      ...updateFields,
+    });
+  });
 }
