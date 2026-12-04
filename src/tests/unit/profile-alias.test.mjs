@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 
 import {
@@ -238,4 +239,35 @@ test('PATCH /api/v1/profile/alias mendukung skip, menjaga alias yang sudah ada, 
   const skipAfterSetJson = await skipAfterSet.json();
   assert.equal(skipAfterSetJson.chatAlias, 'Bintang');
   assert.equal(skipAfterSetJson.aliasOnboardingStatus, 'completed');
+});
+
+test('Frontend wiring: modal fokus Varian B, reminder dismissible per sesi login, kartu profil, & chat admin memakai chatAlias', () => {
+  const modalSrc = readFileSync(
+    new URL('../../components/alias-onboarding.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(modalSrc, /aliasOnboardingStatus === "pending"/);
+  assert.match(modalSrc, /aria-modal="true"/);
+  assert.match(modalSrc, /event\.key === "Escape"/);
+  assert.match(modalSrc, /saveMyChatAlias/);
+  assert.match(modalSrc, /skipChatAliasOnboarding/);
+  assert.match(modalSrc, /aliasOnboardingStatus === "skipped"/);
+  assert.match(modalSrc, /siska-alias-reminder-dismissed:/);
+  assert.match(modalSrc, /Tutup pengingat nama samaran/);
+
+  const shellSrc = readFileSync(
+    new URL('../../components/shell.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(shellSrc, /<AliasOnboardingModal/);
+  assert.match(shellSrc, /<AliasStatusNotice/);
+
+  const livePagesSrc = readFileSync(
+    new URL('../../components/live-pages.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(livePagesSrc, /chatAlias \|\| displayName \|\| "Pengguna SISKA"/);
+  assert.match(livePagesSrc, /Nama samaran chat/);
+  assert.match(livePagesSrc, /saveMyChatAlias/);
+  assert.match(livePagesSrc, /applyUpdatedUserProfile/);
 });

@@ -7,6 +7,7 @@ import {
   ArrowLeft, Bot, ChevronDown, Copy, FilePlus2, Headset, LayoutGrid, LogOut, Menu, FileText,
   MessagesSquare, SlidersHorizontal, UserRound,
 } from "lucide-react";
+import { AliasOnboardingModal, AliasStatusNotice } from "@/components/alias-onboarding";
 import { IdleWarningBanner } from "@/components/idle-warning-banner";
 import { Logo } from "@/components/logo";
 import { NotificationCenter } from "@/components/notification-center";
@@ -42,6 +43,7 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [savedAliasNotice, setSavedAliasNotice] = useState<string | null>(null);
   // Badge sidebar memakai sumber yang sama dengan lonceng: laporan unik + pengguna unik.
   const unread = useUnreadSummary();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -153,7 +155,20 @@ export function AppShell({ role, children }: { role: Role; children: React.React
         </header>
         <main id="isi" className="content">
           <IdleWarningBanner user={me} />
+          {!admin && (
+            <AliasStatusNotice
+              user={me}
+              savedAlias={savedAliasNotice}
+              onDismissSaved={() => setSavedAliasNotice(null)}
+            />
+          )}
           {children}
+          {!admin && (
+            <AliasOnboardingModal
+              user={me}
+              onAliasSaved={(alias) => setSavedAliasNotice(alias)}
+            />
+          )}
         </main>
       </div>
     </div>

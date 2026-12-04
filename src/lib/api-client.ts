@@ -435,6 +435,22 @@ export async function provisionInitialReporterProfile(
   return profile;
 }
 
+export async function saveMyChatAlias(
+  chatAlias: string,
+): Promise<SerializedUserProfile> {
+  return apiRequest<SerializedUserProfile>('/profile/alias', {
+    method: 'PATCH',
+    body: { action: 'set', chatAlias },
+  });
+}
+
+export async function skipChatAliasOnboarding(): Promise<SerializedUserProfile> {
+  return apiRequest<SerializedUserProfile>('/profile/alias', {
+    method: 'PATCH',
+    body: { action: 'skip' },
+  });
+}
+
 // ── 2. Reports API (/api/v1/reports) ───────────────────────────────────────
 
 export async function fetchReportsPage(params?: {
@@ -1005,6 +1021,8 @@ export const siskaApi = {
     updateName: updateMyProfileName,
     updateWithAvatar: updateMyProfileWithAvatar,
     provisionReporter: provisionInitialReporterProfile,
+    saveChatAlias: saveMyChatAlias,
+    skipChatAliasOnboarding,
   },
   reports: {
     list: fetchReportsPage,

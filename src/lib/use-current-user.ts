@@ -14,7 +14,11 @@ import type {
   SessionActivityResponse,
   SessionInfoResponse,
 } from "@/types/api";
-import type { AuthSource, UserRole } from "@/types/domain";
+import type {
+  AliasOnboardingStatus,
+  AuthSource,
+  UserRole,
+} from "@/types/domain";
 
 export interface ServerSessionState {
   authenticated: boolean;
@@ -47,6 +51,8 @@ export type CurrentUser = {
   nimNip: string | null;
   faculty: string | null;
   department: string | null;
+  chatAlias: string | null;
+  aliasOnboardingStatus: AliasOnboardingStatus | null;
   idleTimeoutSeconds: number;
   warningBeforeSeconds: number;
   remainingIdleSeconds: number | null;
@@ -151,6 +157,14 @@ export function updateSessionIdleFromActivity(
     remainingIdleSeconds: activity.remainingIdleSeconds,
     expiresAt: activity.expiresAt || state.expiresAt,
     syncedAtMs: Date.now(),
+  });
+}
+
+export function applyUpdatedUserProfile(profile: SerializedUserProfile): void {
+  if (!state.authenticated) return;
+  setSessionState({
+    ...state,
+    profile,
   });
 }
 
@@ -356,6 +370,8 @@ export function useCurrentUser(
         nimNip: null,
         faculty: null,
         department: null,
+        chatAlias: null,
+        aliasOnboardingStatus: null,
         idleTimeoutSeconds: snapshot.idleTimeoutSeconds,
         warningBeforeSeconds: snapshot.warningBeforeSeconds,
         remainingIdleSeconds: null,
@@ -384,6 +400,8 @@ export function useCurrentUser(
       nimNip: p.nimNip ?? null,
       faculty: p.faculty ?? null,
       department: p.department ?? null,
+      chatAlias: p.chatAlias ?? null,
+      aliasOnboardingStatus: p.aliasOnboardingStatus ?? null,
       idleTimeoutSeconds: snapshot.idleTimeoutSeconds,
       warningBeforeSeconds: snapshot.warningBeforeSeconds,
       remainingIdleSeconds: snapshot.remainingIdleSeconds,

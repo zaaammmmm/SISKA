@@ -1029,3 +1029,101 @@ button.input-icon svg { width: 20px; height: 20px; }
   gap: 10px;
 }
 
+/* ---------- Nama Samaran & Onboarding ---------- */
+.alias-modal-back {
+  z-index: 110;
+  backdrop-filter: blur(3px);
+}
+.alias-modal {
+  max-width: 500px;
+  display: grid;
+  gap: 12px;
+}
+.alias-modal h2 {
+  font-size: 1.25rem;
+}
+.alias-modal-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-ctl);
+  background: var(--primary-50);
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+}
+.alias-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+.alias-modal-actions .btn {
+  flex: 1 1 180px;
+}
+.alias-notice-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  padding: 14px 18px;
+  margin-bottom: 20px;
+  border-radius: var(--r-card);
+  color: var(--ink);
+  box-shadow: var(--sh-1);
+}
+.alias-notice-warn {
+  background: #fff8eb;
+  border: 1px solid #f0c36d;
+}
+.alias-notice-warn .alias-notice-copy svg {
+  color: #b45309;
+}
+.alias-notice-success {
+  background: var(--st-green-bg);
+  border: 1px solid #b5dfc0;
+}
+.alias-notice-success .alias-notice-copy svg {
+  color: var(--st-green);
+}
+.alias-notice-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 280px;
+}
+.alias-notice-copy svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.alias-notice-copy strong {
+  display: block;
+  font-size: .9375rem;
+  margin-bottom: 2px;
+}
+.alias-notice-copy p {
+  margin: 0;
+  font-size: .875rem;
+  color: var(--text);
+}
+.alias-notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.alias-notice-close {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  transition: color .15s, border-color .15s, background-color .15s;
+}
+.alias-notice-close:hover {
+  color: var(--ink);
+  border-color: var(--primary);
+}
+
