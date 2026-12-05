@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, onSnapshot, orderBy, query, where, type Unsubscribe } from "firebase/firestore";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Paperclip, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, Paperclip, RefreshCw, Send, Trash2 } from "lucide-react";
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, updateProfile } from "firebase/auth";
 import { auth, db } from "@/lib/firebase/client";
 import { withBasePath } from "@/lib/base-path";
@@ -108,7 +108,7 @@ export function LiveUserDashboard() {
       <div className="section-head">
         <h2>Laporan terbaru</h2>
         <span className="row">
-          <button type="button" className="link-teal" onClick={()=>void load()} disabled={loading}>Muat ulang</button>
+          <button type="button" className="btn-icon" onClick={()=>void load()} disabled={loading} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={16} className={loading?"icon-spin":undefined} aria-hidden/></button>
           <Link href="/user/reports" className="link-teal">Lihat semua</Link>
         </span>
       </div>
@@ -240,7 +240,7 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
       <div className="card filters">
         <label className="field"><span className="label">Cari laporan</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nomor, kategori, atau isi laporan"/></label>
         <label className="field"><span className="label">Status</span><select value={status} onChange={e=>{setStatus(e.target.value);setCursor(null);}}><option value="">Semua status</option>{Object.entries(STATUS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-        <button className="btn btn-outline" onClick={()=>void load(true)} disabled={busy}>Muat ulang</button>
+        <button type="button" className="btn btn-outline btn-icon-sq" onClick={()=>void load(true)} disabled={busy} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={18} className={busy?"icon-spin":undefined} aria-hidden/></button>
       </div>
       {error&&<Alert>{error}</Alert>}
       {busy&&<p className="loading" role="status">Memuat…</p>}
@@ -1076,7 +1076,7 @@ export function LiveAdminDocumentsPage(){
      Perubahan indeks langsung aktif untuk pertanyaan pengguna berikutnya tanpa perlu menjalankan ulang notebook. Dokumen dasar boleh dihapus satu per satu; hasil notebook tetap utuh sehingga semuanya dapat dikembalikan dengan "Kembalikan ke bawaan". PDF hasil pemindaian (<em>scan</em> gambar) memerlukan proses OCR terlebih dahulu sebelum diunggah.
     </p>
     <div className="row">
-     <button type="button" className="btn btn-outline" disabled={loading||saving||resetting} onClick={()=>void load()}>{loading?"Memuat…":"Muat ulang daftar"}</button>
+     <button type="button" className="btn btn-outline btn-icon-sq" disabled={loading||saving||resetting} onClick={()=>void load()} aria-label="Muat ulang daftar" title="Muat ulang daftar"><RefreshCw size={18} className={loading?"icon-spin":undefined} aria-hidden/></button>
      <button type="button" className="btn btn-outline" disabled={loading||saving||resetting} onClick={()=>void resetToDefault()}>{resetting?"Mengembalikan…":"Kembalikan ke bawaan"}</button>
     </div>
    </section>
@@ -1148,7 +1148,7 @@ export function LiveAdminAuditPage(){
  useEffect(()=>{void load();},[load]);
  return (
  <AppShell role="admin">
-  <Head title="Log audit" subtitle="Catatan ringkas aktivitas sistem untuk akuntabilitas. Pengenal sensitif disamarkan." action={<button className="btn btn-outline" disabled={loading} onClick={()=>void load()}>{loading?"Memuat…":"Muat ulang"}</button>}/>
+  <Head title="Log audit" subtitle="Catatan ringkas aktivitas sistem untuk akuntabilitas. Pengenal sensitif disamarkan." action={<button type="button" className="btn btn-outline btn-icon-sq" disabled={loading} onClick={()=>void load()} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={18} className={loading?"icon-spin":undefined} aria-hidden/></button>}/>
   {error&&<Alert>{error}</Alert>}
   {loading&&!events.length&&<p className="loading" role="status">Memuat log audit…</p>}
   {!loading&&!events.length&&<div className="empty"><h3>Belum ada aktivitas</h3><p>Tindakan petugas dan sistem akan tercatat di sini.</p></div>}

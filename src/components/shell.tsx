@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { signOut } from "firebase/auth";
 import {
   ArrowLeft, Bot, ChevronDown, Copy, FilePlus2, Headset, LayoutGrid, LogOut, Menu, FileText,
-  MessagesSquare, SlidersHorizontal, UserRound,
+  MessagesSquare, SlidersHorizontal,
 } from "lucide-react";
 import { AliasOnboardingModal, AliasStatusNotice } from "@/components/alias-onboarding";
 import { IdleWarningBanner } from "@/components/idle-warning-banner";
@@ -48,7 +48,8 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   const menuRef = useRef<HTMLDivElement>(null);
   const admin = role === "admin";
   const me = useCurrentUser(admin ? "Petugas" : "Pengguna");
-  const displayInitial = admin && !me.live ? "PA" : me.initial;
+  const displayName = me.chatAlias?.trim() || me.name;
+  const displayInitial = admin && !me.live ? "PA" : (displayName.charAt(0).toUpperCase() || me.initial);
   const isMysukaSession = me.authSource === "mysuka";
   const isLocalSession = !me.loading && me.authSource === "local";
   const localRoleLabel = me.role === "admin" ? "Petugas" : me.role === "reporter" ? "Pelapor" : admin ? "Petugas" : "Pelapor";
@@ -123,20 +124,19 @@ export function AppShell({ role, children }: { role: Role; children: React.React
             <div className="user-menu" ref={menuRef}>
               <button className="user-btn" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu}>
                 {me.photoUrl ? (
-                  <img src={me.photoUrl} alt={me.name} className="avatar avatar-img" />
+                  <img src={me.photoUrl} alt={displayName} className="avatar avatar-img" />
                 ) : (
                   <span className="avatar">{displayInitial}</span>
                 )}
-                <span>{me.name}</span>
+                <span>{displayName}</span>
                 <ChevronDown size={16} aria-hidden />
               </button>
               {menu && (
                 <div className="menu" role="menu">
                   <div className="user-meta">
-                    <strong>{me.name}</strong>
+                    <strong>{displayName}</strong>
                     <small>{localRoleLabel}{me.nimNip ? ` · ${me.nimNip}` : ""}</small>
                   </div>
-                  {!admin && <Link href="/user/profile" role="menuitem"><UserRound aria-hidden /> Profil dan pengaturan</Link>}
                   {isMysukaSession ? (
                     <a role="menuitem" href={me.portalDashboardUrl}><ArrowLeft aria-hidden /> Kembali ke My-SUKA</a>
                   ) : isLocalSession ? (

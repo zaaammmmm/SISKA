@@ -399,8 +399,8 @@ export function AdminSettingsPage() {
       <section className="card" style={{ marginTop: 17 }}>
         <div className="section-head" style={{ margin: "0 0 8px" }}>
           <h3 className="side-title" style={{ marginBottom: 0 }}>Daftar dokumen sumber AI</h3>
-          <button className="btn btn-outline btn-sm" onClick={() => void loadDocuments()} disabled={loadingDocs}>
-            <RefreshCw aria-hidden /> {loadingDocs ? "Memuat..." : "Muat ulang"}
+          <button type="button" className="btn btn-outline btn-sm btn-icon-sq" onClick={() => void loadDocuments()} disabled={loadingDocs} aria-label="Muat ulang" title="Muat ulang">
+            <RefreshCw size={16} className={loadingDocs ? "icon-spin" : undefined} aria-hidden />
           </button>
         </div>
         {error && <p className="error-text" role="alert">{error}</p>}

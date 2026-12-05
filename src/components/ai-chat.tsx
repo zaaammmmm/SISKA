@@ -282,7 +282,7 @@ export function AiChatPanel() {
   return (
     <div className="chat ai-chat">
       <section className="chat-pane" aria-label="Percakapan dengan SISKA AI">
-        <div className="chat-head">
+        <div className="chat-head ai-chat-head">
           <Bot aria-hidden />
           <div className="t">
             <b>SISKA AI</b>
@@ -290,7 +290,7 @@ export function AiChatPanel() {
           </div>
           <button
             type="button"
-            className="btn btn-outline btn-sm"
+            className="btn btn-outline btn-sm ai-new-chat-btn"
             onClick={startNewConversation}
             disabled={loading || !sessionReady}
           >

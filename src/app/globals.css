@@ -63,6 +63,13 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .btn-outline { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
 .btn-outline:hover { border-color: var(--primary); color: var(--primary); }
 .btn-sm { min-height: 38px; padding: 0 16px; font-size: .875rem; }
+.btn-icon-sq { width: 48px; min-width: 48px; height: 48px; min-height: 48px; padding: 0; }
+.btn-sm.btn-icon-sq { width: 38px; min-width: 38px; height: 38px; min-height: 38px; }
+.btn-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--primary); transition: border-color .15s, background-color .15s; }
+.btn-icon:hover { border-color: var(--primary); background: var(--primary-50); }
+.btn-icon:disabled { opacity: .5; cursor: not-allowed; }
+.icon-spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .btn-block { width: 100%; }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .link-teal, .link-arrow, .text-link { color: var(--primary); font-weight: 600; background: none; border: 0; padding: 0; font-size: inherit; text-decoration: none; }
@@ -674,8 +681,8 @@ button.input-icon svg { width: 20px; height: 20px; }
 .user-btn { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 12px 0 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; font-size: .875rem; font-weight: 600; color: var(--ink); }
 .user-btn:hover { border-color: var(--primary); }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: .75rem; font-weight: 600; }
-.menu { position: absolute; right: 0; top: calc(100% + 10px); min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--sh-2); padding: 8px; z-index: 50; }
-.menu a, .menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 0; background: none; font-size: .9375rem; font-weight: 500; color: var(--ink); text-align: left; }
+.menu { position: absolute; right: 0; top: calc(100% + 10px); min-width: 196px; max-width: calc(100vw - 32px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--sh-2); padding: 6px; z-index: 50; }
+.menu a, .menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 12px; border-radius: 10px; border: 0; background: none; font-size: .875rem; font-weight: 500; color: var(--ink); text-align: left; white-space: nowrap; }
 .menu a:hover, .menu button:hover { background: var(--bg); }
 .menu svg { width: 18px; height: 18px; color: var(--muted); }
 .menu-btn { display: none; align-items: center; justify-content: center; width: 44px; height: 44px; background: var(--surface); border: 1px solid var(--line); border-radius: 50%; color: var(--ink); }
@@ -936,6 +943,9 @@ button.input-icon svg { width: 20px; height: 20px; }
   .inline-cta { padding: 28px 22px; }
   .bubble { max-width: 92%; }
   .chat-head, .chat-body, .compose { padding-left: 16px; padding-right: 16px; }
+  .ai-chat-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px 12px; }
+  .ai-chat-head > svg { margin-top: 2px; }
+  .ai-new-chat-btn { grid-column: 1 / -1; justify-self: start; }
 }
 @media (max-width: 420px) {
   .pub-menu summary span { display: none; }
