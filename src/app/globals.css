@@ -737,6 +737,10 @@ button.input-icon svg { width: 20px; height: 20px; }
 .table-wrap td b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .table-wrap td b, .table-wrap td .link-teal { white-space: nowrap; }
 .table-wrap td.num { white-space: nowrap; color: var(--text); }
+.audit-cell { display: grid; gap: 2px; min-width: 0; }
+.audit-cell strong { font-weight: 600; color: var(--ink); font-size: .875rem; }
+.audit-sub { font-size: .75rem; color: var(--muted); }
+.audit-code { display: inline-block; max-width: 100%; padding: 2px 8px; border-radius: 8px; background: var(--bg); color: var(--text); font-size: .75rem; overflow-wrap: anywhere; word-break: normal; }
 .empty { background: var(--surface); border: 1.5px dashed var(--line-strong); border-radius: var(--r-card); padding: 56px 24px; text-align: center; }
 .empty h3 { font-size: 1.25rem; }
 .empty p { margin: 8px auto 0; color: var(--muted); max-width: 44ch; }
@@ -916,10 +920,11 @@ button.input-icon svg { width: 20px; height: 20px; }
   .table-wrap { background: transparent; border: 0; box-shadow: none; overflow: visible; }
   .table-wrap table, .table-wrap tbody, .table-wrap tr, .table-wrap td { display: block; min-width: 0; }
   .table-wrap thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .table-wrap tr { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--sh-1); margin-bottom: 14px; padding: 6px 18px; }
-  .table-wrap td { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .table-wrap tr { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--sh-1); margin-bottom: 14px; padding: 8px 16px; }
+  .table-wrap td { display: grid; grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr); gap: 8px 12px; padding: 11px 0; border-bottom: 1px solid var(--line); align-items: start; }
+  .table-wrap td.num { white-space: normal; }
   .table-wrap td:last-child { border-bottom: 0; }
-  .table-wrap td::before { content: attr(data-label); color: var(--muted); font-size: .8125rem; }
+  .table-wrap td::before { content: attr(data-label); color: var(--muted); font-size: .75rem; font-weight: 600; padding-top: 2px; }
   .table-wrap td > .pill { justify-self: start; }
   .table-wrap tbody tr:hover td { background: transparent; }
   .detail-main { padding: 22px 18px; }

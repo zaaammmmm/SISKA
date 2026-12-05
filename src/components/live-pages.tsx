@@ -1100,17 +1100,67 @@ export function LiveAdminDocumentsPage(){
 }
 
 
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  "user.role_provisioned": "Peran akun ditetapkan",
+  "user.profile_updated": "Profil diperbarui",
+  "user.alias_updated": "Nama samaran diubah",
+  "user.alias_onboarding_skipped": "Nama samaran dilewati",
+  "report.created": "Laporan dibuat",
+  "report.status_changed": "Status laporan diubah",
+  "evidence.uploaded": "Bukti diunggah",
+  "evidence.downloaded": "Bukti diakses",
+  "conversation.updated": "Status percakapan diubah",
+  "conversation.deleted": "Percakapan dihapus",
+  "kb.document_uploaded": "Dokumen AI diunggah",
+  "kb.document_deleted": "Dokumen AI dihapus",
+  "kb.documents_reset": "Dokumen AI direset",
+  "kb.reindex_requested": "Indeks AI diperbarui",
+  "education.created": "Materi edukasi dibuat",
+  "education.updated": "Materi edukasi diperbarui",
+  "education.deleted": "Materi edukasi dihapus",
+  "notification.broadcast": "Pengumuman dikirim",
+  "sso.login_succeeded": "Login SSO berhasil",
+  "sso.login_failed": "Login SSO gagal",
+  "sso.jit_provisioned": "Akun SSO dibuat otomatis",
+  "sso.account_reconciled": "Akun SSO ditautkan",
+  "sso.backchannel_logout": "Logout global My-SUKA",
+  "sso.session_revoked_central": "Sesi dicabut pusat",
+  "sso.session_idle_expired": "Sesi berakhir (idle)",
+  "local.login_succeeded": "Login lokal berhasil",
+  "local.logout": "Logout lokal",
+};
+
+const AUDIT_TARGET_LABELS: Record<string, string> = {
+  report: "Laporan",
+  evidence: "Bukti",
+  conversation: "Percakapan",
+  knowledgeDocument: "Dokumen AI",
+  education: "Edukasi",
+  notification: "Notifikasi",
+  user: "Pengguna",
+  sso_session: "Sesi SSO",
+  sso_reconciliation: "Rekonsiliasi SSO",
+};
+
 export function LiveAdminAuditPage(){
  const [events,setEvents]=useState<SerializedAuditEvent[]>([]);const [error,setError]=useState("");const [loading,setLoading]=useState(false);
  const load=useCallback(async()=>{setLoading(true);setError("");try{const result=await fetchAuditEventsByAdmin({limit:50});setEvents(result.items);}catch(e){setError(errorText(e));}finally{setLoading(false);}},[]);
  useEffect(()=>{void load();},[load]);
  return (
  <AppShell role="admin">
-  <Head title="Log audit" subtitle="Catatan aktivitas backend untuk akuntabilitas dan penelusuran tindakan." action={<button className="btn btn-outline" disabled={loading} onClick={()=>void load()}>Muat ulang</button>}/>
+  <Head title="Log audit" subtitle="Catatan ringkas aktivitas sistem untuk akuntabilitas. Pengenal sensitif disamarkan." action={<button className="btn btn-outline" disabled={loading} onClick={()=>void load()}>{loading?"Memuat…":"Muat ulang"}</button>}/>
   {error&&<Alert>{error}</Alert>}
-  {loading&&<p className="loading" role="status">Memuat log audit…</p>}
+  {loading&&!events.length&&<p className="loading" role="status">Memuat log audit…</p>}
   {!loading&&!events.length&&<div className="empty"><h3>Belum ada aktivitas</h3><p>Tindakan petugas dan sistem akan tercatat di sini.</p></div>}
-  {events.length>0&&<div className="table-wrap"><table><thead><tr><th scope="col">Waktu</th><th scope="col">Aktor</th><th scope="col">Aksi</th><th scope="col">Target</th><th scope="col">ID permintaan</th></tr></thead><tbody>{events.map(event=><tr key={event.id}><td data-label="Waktu" className="num">{dateText(event.occurredAt)}</td><td data-label="Aktor"><code>{event.actorUid}</code></td><td data-label="Aksi">{event.action}</td><td data-label="Target">{event.targetType}: {event.targetId}</td><td data-label="ID permintaan"><code>{event.requestId}</code></td></tr>)}</tbody></table></div>}
+  {events.length>0&&<div className="table-wrap"><table className="audit-table"><thead><tr><th scope="col">Waktu</th><th scope="col">Aksi</th><th scope="col">Aktor</th><th scope="col">Target</th><th scope="col">ID Permintaan</th></tr></thead><tbody>{events.map(event=>(
+   <tr key={event.id}>
+    <td data-label="Waktu" className="num">{dateText(event.occurredAt)}</td>
+    <td data-label="Aksi"><div className="audit-cell"><strong>{AUDIT_ACTION_LABELS[event.action]||event.action}</strong><small className="audit-sub">{event.action}</small></div></td>
+    <td data-label="Aktor"><code className="audit-code">{event.actorUid}</code></td>
+    <td data-label="Target"><div className="audit-cell"><span>{AUDIT_TARGET_LABELS[event.targetType]||event.targetType}</span><code className="audit-code">{event.targetId}</code></div></td>
+    <td data-label="ID Permintaan"><code className="audit-code">{event.requestId}</code></td>
+   </tr>
+  ))}</tbody></table></div>}
  </AppShell>
  );
 }

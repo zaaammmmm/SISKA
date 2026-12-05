@@ -752,7 +752,8 @@ test('PRIV-01, Rate Limiting, & Integritas Spesifikasi: Audit event hanya memuat
   assert.equal(auditPage.items.length, 20);
   assert.ok(auditPage.nextCursor);
 
-  // PRIV-01: Setiap audit event hanya memiliki tepat 6 field metadata tanpa narasi/catatan laporan
+  // PRIV-01: Setiap audit event hanya memiliki tepat 6 field metadata tanpa narasi/catatan laporan,
+  // dan UID / sesi sensitif disamarkan saat diserialisasi ke UI admin.
   for (const item of auditPage.items) {
     assert.deepEqual(Object.keys(item).sort(), [
       'action',
@@ -763,6 +764,15 @@ test('PRIV-01, Rate Limiting, & Integritas Spesifikasi: Audit event hanya memuat
       'targetId',
       'targetType',
     ]);
+    if (!item.actorUid.startsWith('system:')) {
+      assert.match(item.actorUid, /^usr_[a-f0-9]{10}$/);
+    }
+    if (item.targetType === 'user') {
+      assert.match(item.targetId, /^usr_[a-f0-9]{10}$/);
+    }
+    if (item.targetType === 'conversation') {
+      assert.match(item.targetId, /^conv_[a-f0-9]{10}$/);
+    }
   }
 
   // Rate limiter menolak request ke-(N+1) dengan 429 RATE_LIMITED + header Retry-After
