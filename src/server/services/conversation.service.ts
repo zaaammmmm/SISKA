@@ -694,3 +694,63 @@ export async function updateConversationByAdmin(
     });
   });
 }
+
+// Hapus Percakapan oleh Admin
+export async function deleteConversationByAdmin(
+  caller: AuthenticatedCaller,
+  conversationId: string,
+  requestId: string,
+): Promise<void> {
+  const adminCaller = requireAdmin(caller);
+  const db = getAdminDb();
+  const convRef = db.collection('conversations').doc(conversationId);
+  const convSnap = await convRef.get();
+  const convData = convSnap.exists
+    ? (convSnap.data() as ConversationDocument)
+    : null;
+
+  assertCanAccessConversation(adminCaller, convData, 'read');
+
+  const [messagesSnap, receiptsSnap] = await Promise.all([
+    convRef.collection('messages').get(),
+    convRef.collection('readReceipts').get(),
+  ]);
+
+  const provider = resolveActiveStorageProvider();
+  for (const msgDoc of messagesSnap.docs) {
+    const attachmentPath = msgDoc.get('attachmentPath');
+    if (typeof attachmentPath !== 'string' || !attachmentPath.trim()) continue;
+    if (provider === 'cloudinary') {
+      await deleteFromCloudinary({
+        storagePath: attachmentPath,
+        deliveryType: 'private',
+      }).catch(() => undefined);
+    } else {
+      await getAdminBucket()
+        .file(attachmentPath)
+        .delete({ ignoreNotFound: true })
+        .catch(() => undefined);
+    }
+  }
+
+  const refsToDelete = [
+    ...messagesSnap.docs.map((d) => d.ref),
+    ...receiptsSnap.docs.map((d) => d.ref),
+    convRef,
+  ];
+  for (let i = 0; i < refsToDelete.length; i += 400) {
+    const batch = db.batch();
+    for (const ref of refsToDelete.slice(i, i + 400)) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+
+  await recordAuditEvent({
+    actorUid: adminCaller.uid,
+    action: 'conversation.deleted',
+    targetType: 'conversation',
+    targetId: conversationId,
+    requestId,
+  });
+}

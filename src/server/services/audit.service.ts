@@ -30,6 +30,7 @@ export type AuditAction =
   | 'evidence.uploaded'
   | 'evidence.downloaded'
   | 'conversation.updated'
+  | 'conversation.deleted'
   | 'kb.document_uploaded'
   | 'kb.document_deleted'
   | 'kb.documents_reset'

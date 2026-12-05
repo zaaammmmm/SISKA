@@ -613,6 +613,17 @@ export async function updateConversationStatusByAdmin(
   );
 }
 
+export async function deleteConversationByAdmin(
+  conversationId: string,
+): Promise<{ deleted: boolean; id: string }> {
+  return apiRequest<{ deleted: boolean; id: string }>(
+    `/conversations/${encodeURIComponent(conversationId)}`,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
 export async function markConversationAsRead(
   conversationId: string,
   options?: { background?: boolean },

@@ -172,6 +172,15 @@ export const BACKEND_API_MANIFEST: readonly BackendEndpointDescriptor[] = [
     description: 'Menugaskan admin atau menutup/membuka kembali percakapan beserta audit log.',
   },
   {
+    id: 'conversations.deleteAdmin',
+    method: 'DELETE',
+    path: '/api/v1/conversations/{id}',
+    allowedRoles: ['admin'],
+    ownershipRule: 'Admin only; menghapus percakapan beserta pesan, read receipts, dan lampiran terkait',
+    rateLimitPolicy: 'ADMIN_MUTATION',
+    description: 'Menghapus ruang percakapan oleh admin beserta audit log.',
+  },
+  {
     id: 'conversations.markRead',
     method: 'POST',
     path: '/api/v1/conversations/{id}/read',

@@ -91,6 +91,14 @@ export function AiChatPanel() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const me = useCurrentUser();
   const bodyRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [input]);
 
   useEffect(() => {
     if (me.loading) {
@@ -342,22 +350,31 @@ export function AiChatPanel() {
 
         <form className="compose" onSubmit={sendMessage}>
           <div className="compose-row">
-            <input
-              type="text"
+            <textarea
+              ref={inputRef}
+              rows={1}
+              className="compose-input"
               value={input}
               onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
               placeholder="Tanyakan informasi umum"
               aria-label="Tulis pertanyaan untuk SISKA AI"
               maxLength={4000}
               disabled={loading || !sessionReady}
             />
             <button
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary compose-send-btn"
               type="submit"
+              aria-label="Kirim pertanyaan"
+              title="Kirim pertanyaan"
               disabled={loading || !sessionReady || !input.trim()}
             >
-              <Send aria-hidden />
-              Kirim
+              <Send size={18} aria-hidden />
             </button>
           </div>
           {error && (

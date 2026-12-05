@@ -5,6 +5,7 @@ import {
   enforceRateLimit,
 } from '@/server/rate-limit/limiter';
 import {
+  deleteConversationByAdmin,
   getConversationById,
   updateConversationByAdmin,
 } from '@/server/services/conversation.service';
@@ -42,6 +43,17 @@ export const PATCH = withAuthenticatedRoute<ConversationRouteParams>(
       requestId,
     );
     return jsonSuccess(updated, requestId, 200);
+  },
+  { adminOnly: true },
+);
+
+// DELETE /api/v1/conversations/[id]
+export const DELETE = withAuthenticatedRoute<ConversationRouteParams>(
+  async ({ requestId, caller, params }) => {
+    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
+    const conversationId = validateResourceId(params.id, 'conversationId');
+    await deleteConversationByAdmin(caller, conversationId, requestId);
+    return jsonSuccess({ deleted: true, id: conversationId }, requestId, 200);
   },
   { adminOnly: true },
 );

@@ -131,6 +131,14 @@ export function ChatWorkspace({
   const [sending, setSending] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const composeRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = composeRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [text]);
   const activeConversation = visibleConversations.find((conversation) => conversation.id === active);
 
   // Sinkronkan daftar percakapan lintas akun/perangkat melalui Firestore listener.
@@ -490,12 +498,33 @@ export function ChatWorkspace({
               <>
                 <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,application/pdf"
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) setAtt({ name: f.name, meta: fileMeta(f, "belum dikirim") }); e.target.value = ""; }} />
-                <button type="button" className="clip" aria-label="Lampirkan file" onClick={() => fileRef.current?.click()}><Paperclip /></button>
+                <button type="button" className="compose-icon-btn" aria-label="Lampirkan file" title="Lampirkan file" onClick={() => fileRef.current?.click()}><Paperclip size={18} aria-hidden /></button>
               </>
             )}
-            <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder={liveRole && !active ? "Pilih percakapan terlebih dahulu" : placeholder} aria-label="Tulis pesan" disabled={!!liveRole && (!active || sending)} />
-            <button className="btn btn-primary btn-sm" style={{ height: 36 }} disabled={!!liveRole && (!active || sending || !text.trim())}>
-              <Send aria-hidden /> {sending ? "Mengirim..." : "Kirim"}
+            <textarea
+              ref={composeRef}
+              rows={1}
+              className="compose-input"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+              placeholder={liveRole && !active ? "Pilih percakapan terlebih dahulu" : placeholder}
+              aria-label="Tulis pesan"
+              disabled={!!liveRole && (!active || sending)}
+            />
+            <button
+              className="btn btn-primary compose-send-btn"
+              type="submit"
+              aria-label="Kirim pesan"
+              title="Kirim pesan"
+              disabled={!!liveRole && (!active || sending || !text.trim())}
+            >
+              <Send size={18} aria-hidden />
             </button>
           </div>
           {liveError && <p className="help" role="alert" style={{ color: "#b42318" }}>{liveError}</p>}

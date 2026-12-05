@@ -57,6 +57,7 @@ import {
   sendMessage,
   listMessages,
   updateConversationByAdmin,
+  deleteConversationByAdmin,
 } from '@/server/services/conversation.service';
 import {
   getMyProfile,
@@ -535,6 +536,36 @@ test('CHAT-01 & CHAT-02: Transaksi pembuatan percakapan bebas duplikasi, isolasi
         body: 'Pesan setelah ditutup.',
       }),
     (err) => err instanceof ApiError && err.code === 'CONFLICT' && err.status === 409,
+  );
+
+  // Reporter dan Admin 2 tidak boleh menghapus percakapan milik Admin 1; Admin 1 dapat menghapus bersih
+  await assert.rejects(
+    () =>
+      deleteConversationByAdmin(
+        CALLER_REPORTER_A,
+        firstOpen.conversation.id,
+        'req_chat_del_reporter',
+      ),
+    (err) => err instanceof ApiError && err.status === 403,
+  );
+  await assert.rejects(
+    () =>
+      deleteConversationByAdmin(
+        CALLER_ADMIN_2,
+        firstOpen.conversation.id,
+        'req_chat_del_other_admin',
+      ),
+    (err) => err instanceof ApiError && err.status === 404,
+  );
+  await deleteConversationByAdmin(
+    CALLER_ADMIN_1,
+    firstOpen.conversation.id,
+    'req_chat_del_admin1',
+  );
+  assert.equal(getMockDoc(`conversations/${firstOpen.conversation.id}`), null);
+  assert.equal(
+    getMockDoc(`conversations/${firstOpen.conversation.id}/messages/${msg1.id}`),
+    null,
   );
 });
 

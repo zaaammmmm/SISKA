@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, onSnapshot, orderBy, query, where, type Unsubscribe } from "firebase/firestore";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, Paperclip, Send, Trash2 } from "lucide-react";
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, updateProfile } from "firebase/auth";
 import { auth, db } from "@/lib/firebase/client";
 import { withBasePath } from "@/lib/base-path";
@@ -14,7 +15,7 @@ import {
   SiskaApiClientError, fetchReportsPage, fetchReportsSummary, fetchReportDetail, fetchNotifications,
   submitNewReport, uploadEvidenceMultipart, openConversation, fetchConversationMessages,
   postConversationMessage, fetchMessageAttachmentSignedUrl, fetchEvidenceSignedDownloadUrl, transitionReportStatusByAdmin,
-  updateConversationStatusByAdmin, fetchMyProfile, updateMyProfileName, updateMyProfileWithAvatar, saveMyChatAlias,
+  updateConversationStatusByAdmin, deleteConversationByAdmin, fetchMyProfile, updateMyProfileName, updateMyProfileWithAvatar, saveMyChatAlias,
   fetchAiRagDocumentsByAdmin, addAiRagDocumentByAdmin, uploadAiRagPdfByAdmin, deleteAiRagDocumentByAdmin, resetAiRagDocumentsByAdmin,
   fetchKnowledgeDocumentsByAdmin, uploadKnowledgePdfByAdmin, deleteKnowledgeDocumentByAdmin, triggerKnowledgeReindexByAdmin, fetchAuditEventsByAdmin,
   broadcastNotificationByAdmin, markConversationAsRead, markNotificationsReadByTarget, fetchConversations,
@@ -359,6 +360,9 @@ function ConversationChat({admin}:{admin:boolean}) {
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
  const [statusBusy,setStatusBusy]=useState(false);
+ const [deletingId,setDeletingId]=useState("");
+ const [mobilePane,setMobilePane]=useState<"list"|"chat">(admin?"list":"chat");
+ const composeRef=useRef<HTMLTextAreaElement>(null);
  const activeRef=useRef("");
  activeRef.current=active;
  const convFetchSeqRef=useRef(0);
@@ -728,26 +732,59 @@ function ConversationChat({admin}:{admin:boolean}) {
   finally{setStatusBusy(false);}
  }
 
+ async function removeConversation(conversationId:string,displayName:string){
+  if(!admin||deletingId)return;
+  if(!window.confirm(`Hapus percakapan dengan "${displayName}" beserta seluruh pesannya?`))return;
+  setDeletingId(conversationId);setError("");setNotice("");
+  try{
+   await deleteConversationByAdmin(conversationId);
+   const remaining=conversations.filter(item=>item.id!==conversationId);
+   setConversations(remaining);
+   if(active===conversationId){
+    setMessages([]);
+    setMessagesConv("");
+    setActive(remaining[0]?.id??"");
+    setMobilePane("list");
+   }
+   setNotice(`Percakapan dengan "${displayName}" berhasil dihapus.`);
+  }catch(cause){setError(errorText(cause));}
+  finally{setDeletingId("");}
+ }
+
+ useEffect(()=>{
+  const el=composeRef.current;
+  if(!el)return;
+  el.style.height="auto";
+  el.style.height=`${Math.min(el.scrollHeight,140)}px`;
+ },[text]);
+
  return <AppShell role={admin?"admin":"user"}>
   <Head title={admin?"Chat pengguna":"Chat dengan Admin"} subtitle="Pesan baru muncul otomatis. Tidak perlu memuat ulang halaman." action={!admin?<button className="btn btn-primary" disabled={busy||loading} onClick={()=>void start()}>{conversations.some(item=>item.status==="open")?"Buka percakapan":"Percakapan baru"}</button>:undefined}/>
   {error&&<Alert>{error}</Alert>}{notice&&<p className="status-msg" role="status">{notice}</p>}
-  <div className={`chat${admin?"":" ai-chat"}`} style={{minHeight:520}}>
+  <div className={`chat${admin?(mobilePane==="list"?" mobile-list":" mobile-chat"):" ai-chat"}`}>
    {admin&&<aside className="chat-list" aria-label="Daftar percakapan"><div className="chat-list-head"><h3>Percakapan</h3></div>
     {conversations.map(conversation=>{
      const name=reporterNames[conversation.reporterId]||"Pengguna SISKA";
      const preview=conversation.lastMessage||"Buka untuk melihat pesan";
      const unread=active===conversation.id?0:(unreadByConversation[conversation.id]??0);
-     return <button key={conversation.id} className={`conv ${active===conversation.id?"active":""}`} aria-current={active===conversation.id?"true":undefined} onClick={()=>setActive(conversation.id)}>
-      <span className="conv-row"><b className={unread?"unread":undefined}>{name}</b>{unread>0&&<span className="conv-count" aria-label={`${unread} pesan belum dibaca`}>{unread>99?"99+":unread}</span>}</span><small>{preview.length>64?`${preview.slice(0,61)}…`:preview}</small><small>{conversation.status==="open"?"Terbuka":"Ditutup"}, {dateText(conversation.lastMessageAt||conversation.updatedAt)}</small>
-     </button>;
+     return <div key={conversation.id} className={`conv-item${active===conversation.id?" active":""}`}>
+      <button type="button" className={`conv ${active===conversation.id?"active":""}`} aria-current={active===conversation.id?"true":undefined} onClick={()=>{setActive(conversation.id);setMobilePane("chat");}}>
+       <span className="conv-row"><b className={unread?"unread":undefined}>{name}</b>{unread>0&&<span className="conv-count" aria-label={`${unread} pesan belum dibaca`}>{unread>99?"99+":unread}</span>}</span><small>{preview.length>64?`${preview.slice(0,61)}…`:preview}</small><small>{conversation.status==="open"?"Terbuka":"Ditutup"}, {dateText(conversation.lastMessageAt||conversation.updatedAt)}</small>
+      </button>
+      <button type="button" className="conv-delete" aria-label={`Hapus percakapan ${name}`} title="Hapus percakapan" disabled={deletingId===conversation.id} onClick={()=>void removeConversation(conversation.id,name)}><Trash2 size={15} aria-hidden/></button>
+     </div>;
     })}
     {!loading&&!conversations.length&&<p className="help">Belum ada percakapan masuk.</p>}
     {loading&&!conversations.length&&<p className="status-msg" role="status">Memuat percakapan…</p>}
    </aside>}
    <section className="chat-pane">
-    <div className="chat-head"><b>{current?(admin?reporterName:"Chat dengan Admin"):"Percakapan SISKA"}</b><div className="row">
-     {admin&&current&&<button className="btn btn-outline btn-sm" disabled={statusBusy} onClick={()=>void toggleStatus()}>{current.status==="open"?"Tutup percakapan":"Buka kembali"}</button>}
-    </div></div>
+    <div className="chat-head">
+     {admin&&<button type="button" className="chat-back" onClick={()=>setMobilePane("list")} aria-label="Kembali ke daftar percakapan"><ArrowLeft size={16} aria-hidden/><span>Percakapan</span></button>}
+     <b>{current?(admin?reporterName:"Chat dengan Admin"):"Percakapan SISKA"}</b>
+     <div className="row">
+      {admin&&current&&<button className="btn btn-outline btn-sm" disabled={statusBusy} onClick={()=>void toggleStatus()}>{current.status==="open"?"Tutup percakapan":"Buka kembali"}</button>}
+     </div>
+    </div>
     <div className="chat-body" role="log" aria-live="polite" aria-label="Pesan" ref={bodyRef}>
      {messages.map(message=>{
       const isReporter=message.senderUid===current?.reporterId;
@@ -763,12 +800,12 @@ function ConversationChat({admin}:{admin:boolean}) {
     <form className="compose" onSubmit={send}>
      {chatFile&&<div className="row" style={{marginBottom:8,fontSize:12}}><span>Lampiran: <b>{chatFile.name}</b> ({(chatFile.size/1024).toFixed(0)} KB)</span><button type="button" className="link-teal" onClick={()=>setChatFile(null)}>Hapus</button></div>}
      <div className="compose-row">
-      <input type="text" aria-label="Tulis pesan" value={text} onChange={event=>setText(event.target.value)} maxLength={10000} placeholder={current?.status==="closed"?"Percakapan ini sudah ditutup":"Tulis pesan atau lampirkan foto…"} disabled={!current||current.status==="closed"||busy}/>
-      <label className="btn btn-outline btn-sm" style={{cursor:!current||current.status==="closed"||busy?"not-allowed":"pointer"}}>
-       Lampirkan Foto
+      <textarea ref={composeRef} rows={1} className="compose-input" aria-label="Tulis pesan" value={text} onChange={event=>setText(event.target.value)} onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();event.currentTarget.form?.requestSubmit();}}} maxLength={10000} placeholder={current?.status==="closed"?"Percakapan ini sudah ditutup":"Tulis pesan…"} disabled={!current||current.status==="closed"||busy}/>
+      <label className={`compose-icon-btn${!current||current.status==="closed"||busy?" is-disabled":""}`} aria-label="Lampirkan foto atau PDF" title="Lampirkan foto atau PDF">
+       <Paperclip size={18} aria-hidden/>
        <input type="file" hidden accept="image/jpeg,image/png,application/pdf" disabled={!current||current.status==="closed"||busy} onChange={e=>{const f=e.target.files?.[0];if(f){if(f.size>5*1024*1024){setError("Ukuran lampiran maksimal 5 MiB.");}else{setChatFile(f);}}e.currentTarget.value="";}}/>
       </label>
-      <button className="btn btn-primary btn-sm" disabled={!current||current.status==="closed"||busy||(!text.trim()&&!chatFile)}>Kirim</button>
+      <button className="btn btn-primary compose-send-btn" type="submit" aria-label="Kirim pesan" title="Kirim pesan" disabled={!current||current.status==="closed"||busy||(!text.trim()&&!chatFile)}><Send size={18} aria-hidden/></button>
      </div>
     </form>
    </section>
