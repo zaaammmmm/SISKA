@@ -639,29 +639,21 @@ function ConversationChat({admin}:{admin:boolean}) {
 
  // ===== Auto-scroll ke pesan terbaru =====
  const bodyRef=useRef<HTMLDivElement>(null);
- const stickRef=useRef(true);          // pengguna sedang berada di dasar chat
  const scrolledForRef=useRef("");      // percakapan yang sudah di-scroll ke dasar saat dibuka
  const lastSeenMessageRef=useRef("");
- const [newBelow,setNewBelow]=useState(0);
 
  const scrollToBottom=useCallback((smooth=false)=>{
   const el=bodyRef.current;
   if(!el)return;
-  el.scrollTo({top:el.scrollHeight,behavior:smooth?"smooth":"auto"});
-  stickRef.current=true;
-  setNewBelow(0);
+  if(smooth){
+   el.scrollTo({top:el.scrollHeight,behavior:"smooth"});
+  }else{
+   el.scrollTop=el.scrollHeight;
+  }
  },[]);
 
- const onBodyScroll=useCallback(()=>{
-  const el=bodyRef.current;
-  if(!el)return;
-  const nearBottom=el.scrollHeight-el.scrollTop-el.clientHeight<120;
-  stickRef.current=nearBottom;
-  if(nearBottom)setNewBelow(count=>count?0:count);
- },[]);
-
- // Pindah percakapan: kembali ke mode "ikuti pesan terbaru".
- useEffect(()=>{stickRef.current=true;setNewBelow(0);lastSeenMessageRef.current="";scrolledForRef.current="";},[active]);
+ // Pindah percakapan: reset pelacakan agar langsung scroll ke dasar saat pesan tampil.
+ useEffect(()=>{lastSeenMessageRef.current="";scrolledForRef.current="";},[active]);
 
  useEffect(()=>{
   if(!active||messagesConv!==active||!messages.length)return;
@@ -675,14 +667,12 @@ function ConversationChat({admin}:{admin:boolean}) {
   }
   if(last.id===lastSeenMessageRef.current)return;
   lastSeenMessageRef.current=last.id;
-  // Pesan sendiri atau pengguna sedang di dasar: ikuti. Kalau sedang membaca pesan lama: jangan loncat.
-  if(last.senderUid===currentUid||stickRef.current)requestAnimationFrame(()=>scrollToBottom(true));
-  else setNewBelow(count=>count+1);
- },[messages,messagesConv,active,currentUid,scrollToBottom]);
+  requestAnimationFrame(()=>scrollToBottom(true));
+ },[messages,messagesConv,active,scrollToBottom]);
 
  // Pembatas muncul setelah respons server dan menambah tinggi konten di atas; jaga posisi tetap di dasar.
  useEffect(()=>{
-  if(unreadMarker&&stickRef.current)requestAnimationFrame(()=>scrollToBottom(false));
+  if(unreadMarker)requestAnimationFrame(()=>scrollToBottom(false));
  },[unreadMarker?.firstId,scrollToBottom]); // eslint-disable-line react-hooks/exhaustive-deps
 
  const current=conversations.find(item=>item.id===active);
@@ -741,24 +731,24 @@ function ConversationChat({admin}:{admin:boolean}) {
  return <AppShell role={admin?"admin":"user"}>
   <Head title={admin?"Chat pengguna":"Chat dengan Admin"} subtitle="Pesan baru muncul otomatis. Tidak perlu memuat ulang halaman." action={!admin?<button className="btn btn-primary" disabled={busy||loading} onClick={()=>void start()}>{conversations.some(item=>item.status==="open")?"Buka percakapan":"Percakapan baru"}</button>:undefined}/>
   {error&&<Alert>{error}</Alert>}{notice&&<p className="status-msg" role="status">{notice}</p>}
-  <div className="chat" style={{minHeight:520}}>
-   <aside className="chat-list" aria-label="Daftar percakapan"><div className="chat-list-head"><h3>Percakapan</h3></div>
+  <div className={`chat${admin?"":" ai-chat"}`} style={{minHeight:520}}>
+   {admin&&<aside className="chat-list" aria-label="Daftar percakapan"><div className="chat-list-head"><h3>Percakapan</h3></div>
     {conversations.map(conversation=>{
-     const name=admin?(reporterNames[conversation.reporterId]||"Pengguna SISKA"):"Chat dengan Admin";
+     const name=reporterNames[conversation.reporterId]||"Pengguna SISKA";
      const preview=conversation.lastMessage||"Buka untuk melihat pesan";
      const unread=active===conversation.id?0:(unreadByConversation[conversation.id]??0);
      return <button key={conversation.id} className={`conv ${active===conversation.id?"active":""}`} aria-current={active===conversation.id?"true":undefined} onClick={()=>setActive(conversation.id)}>
       <span className="conv-row"><b className={unread?"unread":undefined}>{name}</b>{unread>0&&<span className="conv-count" aria-label={`${unread} pesan belum dibaca`}>{unread>99?"99+":unread}</span>}</span><small>{preview.length>64?`${preview.slice(0,61)}…`:preview}</small><small>{conversation.status==="open"?"Terbuka":"Ditutup"}, {dateText(conversation.lastMessageAt||conversation.updatedAt)}</small>
      </button>;
     })}
-    {!loading&&!conversations.length&&<p className="help">{admin?"Belum ada percakapan masuk.":"Belum ada percakapan. Pilih Percakapan baru untuk menulis ke petugas."}</p>}
+    {!loading&&!conversations.length&&<p className="help">Belum ada percakapan masuk.</p>}
     {loading&&!conversations.length&&<p className="status-msg" role="status">Memuat percakapan…</p>}
-   </aside>
+   </aside>}
    <section className="chat-pane">
     <div className="chat-head"><b>{current?(admin?reporterName:"Chat dengan Admin"):"Percakapan SISKA"}</b><div className="row">
      {admin&&current&&<button className="btn btn-outline btn-sm" disabled={statusBusy} onClick={()=>void toggleStatus()}>{current.status==="open"?"Tutup percakapan":"Buka kembali"}</button>}
     </div></div>
-    <div className="chat-body" role="log" aria-live="polite" aria-label="Pesan" ref={bodyRef} onScroll={onBodyScroll}>
+    <div className="chat-body" role="log" aria-live="polite" aria-label="Pesan" ref={bodyRef}>
      {messages.map(message=>{
       const isReporter=message.senderUid===current?.reporterId;
       const isMine=message.senderUid===currentUid;
@@ -768,8 +758,7 @@ function ConversationChat({admin}:{admin:boolean}) {
        <div className={`bubble ${isMine?"me":"them"}`}><div className="who">{author}<span>{dateText(message.createdAt)}</span></div><div>{message.body}</div>{message.attachmentPath&&<div style={{marginTop:8}}><button type="button" className="btn btn-outline btn-sm" onClick={()=>void openMessageAttachment(message.id)}>Lihat / Unduh Lampiran</button></div>}</div>
       </Fragment>;
      })}
-     {!messages.length&&<p className="help">{current?"Belum ada pesan. Mulai percakapan dengan mengirim pesan.":"Pilih percakapan untuk melihat pesan."}</p>}
-     {newBelow>0&&<button type="button" className="jump-latest" onClick={()=>scrollToBottom(true)}>↓ {newBelow} pesan baru</button>}
+     {!messages.length&&<p className="help">{current?"Belum ada pesan. Mulai percakapan dengan mengirim pesan.":admin?"Pilih percakapan untuk melihat pesan.":"Belum ada percakapan. Pilih Percakapan baru untuk menulis ke petugas."}</p>}
     </div>
     <form className="compose" onSubmit={send}>
      {chatFile&&<div className="row" style={{marginBottom:8,fontSize:12}}><span>Lampiran: <b>{chatFile.name}</b> ({(chatFile.size/1024).toFixed(0)} KB)</span><button type="button" className="link-teal" onClick={()=>setChatFile(null)}>Hapus</button></div>}

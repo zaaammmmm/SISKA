@@ -534,7 +534,7 @@ test('T7.3: UI dashboard/shell/profil/login mematuhi Contract §8.2, §9.7, roll
     new URL('../../components/public-chrome.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(publicChromeSrc, /withBasePath\("\/api\/v1\/auth\/sso\/launch"\)/);
+  assert.match(publicChromeSrc, /href="\/login"/);
   assert.match(publicChromeSrc, /showRegistration && \(/);
   assert.doesNotMatch(
     publicChromeSrc,

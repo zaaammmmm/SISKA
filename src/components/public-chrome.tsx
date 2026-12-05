@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { Menu } from "lucide-react";
 import { Logo } from "@/components/logo";
-import { QuickExit } from "@/components/quick-exit";
-import { withBasePath } from "@/lib/base-path";
 
 export type PublicNavKey = "home" | "layanan" | "education" | "about";
 
@@ -21,7 +19,6 @@ export function PublicHeader({
   allowRegistration?: boolean;
 }) {
   const showRegistration = allowRegistration ?? false;
-  const ssoLaunchHref = withBasePath("/api/v1/auth/sso/launch");
 
   return (
     <header className="pub-header">
@@ -35,12 +32,16 @@ export function PublicHeader({
           ))}
         </nav>
         <div className="pub-cta">
-          <QuickExit />
-          <Link href="/login" className="login">Masuk lokal</Link>
           {showRegistration && (
             <Link href="/register" className="login">Daftar</Link>
           )}
-          <a href={ssoLaunchHref} className="btn btn-primary btn-sm">Masuk dengan My-SUKA</a>
+          <Link
+            href="/login"
+            className="btn btn-primary btn-sm"
+            style={{ backgroundColor: "#007371", borderColor: "#007371" }}
+          >
+            Masuk
+          </Link>
           <details className="pub-menu">
             <summary aria-label="Buka menu"><Menu aria-hidden /><span>Menu</span></summary>
             <div className="pub-menu-panel">
@@ -48,8 +49,7 @@ export function PublicHeader({
                 <Link key={n.key} href={n.href} aria-current={active === n.key ? "page" : undefined}>{n.label}</Link>
               ))}
               <hr />
-              <a href={ssoLaunchHref}>Masuk dengan My-SUKA</a>
-              <Link href="/login">Masuk lokal</Link>
+              <Link href="/login">Masuk</Link>
               {showRegistration && <Link href="/register">Daftar</Link>}
             </div>
           </details>

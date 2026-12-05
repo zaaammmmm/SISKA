@@ -11,7 +11,6 @@ import { AliasOnboardingModal, AliasStatusNotice } from "@/components/alias-onbo
 import { IdleWarningBanner } from "@/components/idle-warning-banner";
 import { Logo } from "@/components/logo";
 import { NotificationCenter } from "@/components/notification-center";
-import { QuickExit } from "@/components/quick-exit";
 import { logoutLocalSession } from "@/lib/api-client";
 import { auth } from "@/lib/firebase";
 import { clearPrivateSsoClientStorage } from "@/lib/sso-storage-cleanup";
@@ -119,7 +118,6 @@ export function AppShell({ role, children }: { role: Role; children: React.React
             <span>{admin ? "Ruang petugas" : "Ruang pengguna"}</span>
           </div>
           <div className="topbar-right">
-            {!admin && <QuickExit />}
             <NotificationCenter role={admin ? "admin" : "user"} />
             <span className="topbar-sep" />
             <div className="user-menu" ref={menuRef}>

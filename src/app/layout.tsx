@@ -10,7 +10,10 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: "SISKA — Sistem Informasi Pengaduan Kekerasan Seksual",
+  title: {
+    default: "SISKA | Beranda",
+    template: "SISKA | %s",
+  },
   description: "Sarana pengaduan yang terstruktur dan menjaga kerahasiaan informasi.",
   icons: {
     // Aplikasi berjalan pada basePath /siska; URL ikon harus menyertakan prefix tersebut.

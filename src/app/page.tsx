@@ -143,8 +143,7 @@ export default function Home() {
               <p>Membuat akun tidak mengharuskanmu langsung melapor. Kamu bisa masuk, melihat-lihat, dan melanjutkan nanti.</p>
             </div>
             <div className="row">
-              <a href={withBasePath("/api/v1/auth/sso/launch")} className="btn btn-primary">Masuk dengan My-SUKA</a>
-              <Link href="/login" className="btn btn-outline">Masuk lokal</Link>
+              <Link href="/login" className="btn btn-primary">Masuk</Link>
               {me.rollout.allowLocalReporterRegistration && (
                 <Link href="/register" className="btn btn-outline">Buat akun</Link>
               )}

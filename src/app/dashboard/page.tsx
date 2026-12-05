@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import {
@@ -10,6 +11,7 @@ import { ensureCentralSessionActive } from '@/server/sso/central-session.service
 import { SSO_COOKIE_NAMES } from '@/server/sso/config';
 import { verifySiskaSessionToken } from '@/server/sso/session.service';
 
+export const metadata: Metadata = { title: 'Dashboard' };
 export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {

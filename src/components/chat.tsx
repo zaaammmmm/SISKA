@@ -382,7 +382,11 @@ export function ChatWorkspace({
     [visibleConversations, queryText],
   );
   const thread = (active && threads[active]) || [];
-  useEffect(() => { bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight, behavior: "smooth" }); }, [thread.length, active]);
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight, behavior: "smooth" });
+    });
+  }, [thread.length, active]);
   useEffect(() => onAttachmentChange?.(!!att), [att, onAttachmentChange]);
 
   function push(id: string, m: Msg) {
@@ -427,25 +431,28 @@ export function ChatWorkspace({
     : typeof header === "function" ? header(activeConv) : header;
   const bannerNode = liveRole ? null : typeof banner === "function" ? banner(activeConv) : banner;
   const Head = h.icon;
+  const hideSidebar = liveRole === "reporter";
   return (
-    <div className="chat">
-      <aside className="chat-list" aria-label={listTitle}>
-        <div className="chat-list-head">
-          <h3>{listTitle}</h3>
-          <div className="chat-search">
-            <input value={queryText} onChange={(e) => setQueryText(e.target.value)} placeholder="Cari percakapan" aria-label="Cari percakapan" />
-            <Search aria-hidden />
+    <div className={`chat${hideSidebar ? " ai-chat" : ""}`}>
+      {!hideSidebar && (
+        <aside className="chat-list" aria-label={listTitle}>
+          <div className="chat-list-head">
+            <h3>{listTitle}</h3>
+            <div className="chat-search">
+              <input value={queryText} onChange={(e) => setQueryText(e.target.value)} placeholder="Cari percakapan" aria-label="Cari percakapan" />
+              <Search aria-hidden />
+            </div>
           </div>
-        </div>
-        {list.map((c) => (
-          <button key={c.id} className={`conv ${c.id === active ? "active" : ""}`} onClick={() => setActive(c.id)}>
-            <div className="conv-top">{c.title}<span>{c.time}</span></div>
-            <div className="conv-l"><span>{c.line1}</span></div>
-            <div className="conv-l"><span>{c.line2}</span>{c.badge && <span className="conv-badge">{c.badge}</span>}</div>
-          </button>
-        ))}
-        {list.length === 0 && <p className="help" style={{ padding: "7px 17px" }}>{liveRole && !liveError ? "Belum ada percakapan." : "Tidak ada percakapan yang cocok."}</p>}
-      </aside>
+          {list.map((c) => (
+            <button key={c.id} className={`conv ${c.id === active ? "active" : ""}`} onClick={() => setActive(c.id)}>
+              <div className="conv-top">{c.title}<span>{c.time}</span></div>
+              <div className="conv-l"><span>{c.line1}</span></div>
+              <div className="conv-l"><span>{c.line2}</span>{c.badge && <span className="conv-badge">{c.badge}</span>}</div>
+            </button>
+          ))}
+          {list.length === 0 && <p className="help" style={{ padding: "7px 17px" }}>{liveRole && !liveError ? "Belum ada percakapan." : "Tidak ada percakapan yang cocok."}</p>}
+        </aside>
+      )}
 
       <section className="chat-pane">
         <div className="chat-head">

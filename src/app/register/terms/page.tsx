@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, Info } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { PrintButton } from "@/components/print-button";
-import { QuickExit } from "@/components/quick-exit";
+
+export const metadata: Metadata = { title: "Syarat dan Ketentuan" };
 
 const sections = [
   { id: "tujuan", n: "01", t: "Tujuan layanan", p: "SISKA dirancang untuk memudahkan penyampaian laporan dan akses informasi dukungan. Layanan ini bukan pengganti layanan darurat. Lingkup layanan dan kewenangan petugas perlu disahkan oleh institusi." },
@@ -19,7 +21,6 @@ export default function TermsPage() {
         <div className="pub-header-in">
           <Logo size={40} />
           <div className="pub-cta">
-            <QuickExit />
             <Link href="/register" className="link-teal"><ArrowLeft size={16} aria-hidden style={{ display: "inline", verticalAlign: "-3px" }} /> Kembali ke pendaftaran</Link>
           </div>
         </div>

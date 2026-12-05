@@ -31,7 +31,6 @@ import {
   User,
 } from 'lucide-react';
 import { Logo } from '@/components/logo';
-import { QuickExit } from '@/components/quick-exit';
 import { Note, PasswordField, TextField } from '@/components/ui';
 import { withBasePath } from '@/lib/base-path';
 import { auth } from '@/lib/firebase';
@@ -132,7 +131,6 @@ function AuthLayout({
           </Link>
           <div className="auth-top-right">
             <span className="where">{crumb}</span>
-            <QuickExit />
           </div>
         </div>
         <div className="auth-center">{children}</div>

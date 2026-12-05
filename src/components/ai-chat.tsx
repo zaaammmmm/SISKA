@@ -177,9 +177,11 @@ export function AiChatPanel() {
   }, [conversationId, messages, sessionReady, sessionUserId, suggestionsUsed]);
 
   useEffect(() => {
-    bodyRef.current?.scrollTo({
-      top: bodyRef.current.scrollHeight,
-      behavior: "smooth",
+    requestAnimationFrame(() => {
+      bodyRef.current?.scrollTo({
+        top: bodyRef.current.scrollHeight,
+        behavior: "smooth",
+      });
     });
   }, [messages, loading]);
 
