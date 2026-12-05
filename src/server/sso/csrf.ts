@@ -38,6 +38,20 @@ export function resolveAllowedOrigins(
     allowedOrigins.add(callbackOrigin);
   }
 
+  for (const rawHost of [
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+  ]) {
+    const host = rawHost?.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (host && /^[a-z0-9.-]+$/i.test(host)) {
+      const origin = tryParseOrigin(`https://${host}`);
+      if (origin) {
+        allowedOrigins.add(origin);
+      }
+    }
+  }
+
   const rawExtra = process.env.SISKA_CORS_ALLOWED_ORIGINS ?? '';
   for (const entry of rawExtra.split(',')) {
     const trimmed = entry.trim();

@@ -49,6 +49,16 @@ export function middleware(request: NextRequest) {
   });
 
   if (decision.action === 'redirect') {
+    const isRscFetch =
+      request.headers?.get('rsc') === '1' ||
+      request.headers?.get('next-router-prefetch') === '1';
+    if (isRscFetch && decision.internalTarget === '/api/v1/auth/sso/launch') {
+      // Hindari redirect lintas-origin ke IdP pada RSC/prefetch fetch yang terblokir CSP connect-src.
+      return new NextResponse(null, {
+        status: 401,
+        headers: { 'Cache-Control': 'no-store, max-age=0' },
+      });
+    }
     const targetUrl = buildMiddlewareRedirectUrl(
       request,
       decision.internalTarget,

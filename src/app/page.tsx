@@ -31,22 +31,22 @@ export default function Home() {
   const router = useRouter();
   const me = useCurrentUser();
 
-  const handleCreateReport = () => {
+  const navigateProtected = (path: string) => {
     if (me.loading) {
-      window.location.assign(withBasePath("/user/new-report"));
+      window.location.assign(withBasePath(path));
       return;
     }
 
     if (!me.live) {
       window.location.assign(
         withBasePath(
-          `/api/v1/auth/sso/launch?return_to=${encodeURIComponent(withBasePath("/user/new-report"))}`,
+          `/api/v1/auth/sso/launch?return_to=${encodeURIComponent(withBasePath(path))}`,
         ),
       );
       return;
     }
 
-    router.push("/user/new-report");
+    router.push(path);
   };
 
   return (
@@ -64,7 +64,7 @@ export default function Home() {
                 Sampaikan laporan, pahami pilihan layanan, dan cari dukungan. Kamu tidak perlu menceritakan lebih dari yang siap kamu bagikan.
               </p>
               <div className="hero-actions">
-                <button type="button" className="btn btn-primary" onClick={handleCreateReport}>Buat laporan</button>
+                <button type="button" className="btn btn-primary" onClick={() => navigateProtected("/user/new-report")}>Buat laporan</button>
                 <Link href="/education" className="btn btn-outline">Baca dulu</Link>
               </div>
               <ul className="hero-facts">
@@ -105,12 +105,12 @@ export default function Home() {
             <article className="tile tile-dark w7">
               <h3>Melapor dengan caramu</h3>
               <p>Tulis laporan lewat formulir yang jelas. Kamu menentukan seberapa banyak yang ingin dibagikan; bukti pendukung boleh ditambahkan nanti.</p>
-              <button type="button" className="btn btn-primary" onClick={handleCreateReport}>Buat laporan</button>
+              <button type="button" className="btn btn-primary" onClick={() => navigateProtected("/user/new-report")}>Buat laporan</button>
             </article>
             <article className="tile w5">
               <h3>Bertanya dulu</h3>
               <p>Tanyakan alur layanan ke SISKA AI, atau kirim pesan ke petugas setelah masuk. SISKA AI bukan pengganti pendamping profesional.</p>
-              <Link href="/user/ai" className="link-teal">Tanya SISKA AI</Link>
+              <button type="button" className="link-teal" onClick={() => navigateProtected("/user/ai")}>Tanya SISKA AI</button>
             </article>
             <article className="tile tile-tint w5">
               <h3>Memahami hakmu</h3>

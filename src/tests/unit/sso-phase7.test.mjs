@@ -213,6 +213,23 @@ test('T7.1: Middleware melindungi rute privat, menonaktifkan /register saat flag
         clonedRedirectRes.headers.get('location'),
         'https://mysuka.web.id/siska/api/v1/auth/sso/launch?return_to=%2Fsiska%2Fuser%2Fchat',
       );
+
+      // 4b. RSC / prefetch fetch ke rute privat tanpa cookie tidak di-redirect ke /sso/launch (mencegah CSP connect-src block)
+      const rscFetchRes = middleware(
+        new NextRequest('https://siska-theta.vercel.app/siska/user/ai', {
+          headers: { rsc: '1' },
+        }),
+      );
+      assert.equal(rscFetchRes.status, 401);
+      assert.equal(rscFetchRes.headers.get('location'), null);
+      assert.equal(rscFetchRes.headers.get('cache-control'), 'no-store, max-age=0');
+
+      const prefetchRes = middleware(
+        new NextRequest('https://siska-theta.vercel.app/siska/user/ai', {
+          headers: { 'next-router-prefetch': '1' },
+        }),
+      );
+      assert.equal(prefetchRes.status, 401);
     },
   );
 

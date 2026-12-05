@@ -144,6 +144,7 @@ test('T8.1: CORS allowlist eksplisit menolak wildcard/origin asing & hanya membe
       NODE_ENV: 'production',
       MYSUKA_ISSUER: 'https://mysuka.web.id',
       MYSUKA_CALLBACK_URL: 'https://siska.mysuka.web.id/siska/sso-callback',
+      VERCEL_PROJECT_PRODUCTION_URL: 'siska-theta.vercel.app',
       SISKA_CORS_ALLOWED_ORIGINS:
         'https://portal.mysuka.web.id,*,http://plain.example,https://bad.example/path,null',
     },
@@ -156,6 +157,7 @@ test('T8.1: CORS allowlist eksplisit menolak wildcard/origin asing & hanya membe
       );
       const allowedSet = resolveAllowedOrigins(reqAllowedCallback);
       assert.equal(allowedSet.has('https://siska.mysuka.web.id'), true);
+      assert.equal(allowedSet.has('https://siska-theta.vercel.app'), true);
       assert.equal(allowedSet.has('https://portal.mysuka.web.id'), true);
       assert.equal(allowedSet.has('*'), false);
       assert.equal(allowedSet.has('http://plain.example'), false);
