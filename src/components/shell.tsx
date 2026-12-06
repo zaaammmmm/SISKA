@@ -10,6 +10,7 @@ import {
 import { AliasOnboardingModal, AliasStatusNotice } from "@/components/alias-onboarding";
 import { IdleWarningBanner } from "@/components/idle-warning-banner";
 import { Logo } from "@/components/logo";
+import { MysukaNavbar } from "@/components/mysuka-navbar";
 import { NotificationCenter } from "@/components/notification-center";
 import { logoutLocalSession } from "@/lib/api-client";
 import { auth } from "@/lib/firebase";
@@ -42,6 +43,7 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [superappNavReady, setSuperappNavReady] = useState(false);
   const [savedAliasNotice, setSavedAliasNotice] = useState<string | null>(null);
   // Badge sidebar memakai sumber yang sama dengan lonceng: laporan unik + pengguna unik.
   const unread = useUnreadSummary();
@@ -80,8 +82,17 @@ export function AppShell({ role, children }: { role: Role; children: React.React
       : pathname === n.href || pathname.startsWith(n.href + "/");
 
   return (
-    <div className="shell">
-      <div className={`overlay ${open ? "open" : ""}`} onClick={() => setOpen(false)} />
+    <>
+      <MysukaNavbar
+        enabled={isMysukaSession}
+        portalDashboardUrl={me.portalDashboardUrl}
+        userName={displayName}
+        userRole={localRoleLabel}
+        theme="dark"
+        onReadyChange={setSuperappNavReady}
+      />
+      <div className="shell" data-superapp-nav={superappNavReady ? "true" : undefined}>
+        <div className={`overlay ${open ? "open" : ""}`} onClick={() => setOpen(false)} />
       <aside className={`sidebar ${open ? "open" : ""}`} aria-label="Navigasi utama">
         <div className="sidebar-logo"><Logo size={40} /></div>
         <nav className="nav">
@@ -170,5 +181,6 @@ export function AppShell({ role, children }: { role: Role; children: React.React
         </main>
       </div>
     </div>
+    </>
   );
 }

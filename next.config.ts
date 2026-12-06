@@ -38,7 +38,7 @@ const trustedMysukaOriginList = trustedMysukaOrigins.join(' ');
 
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com",
+  `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${trustedMysukaOriginList} https://apis.google.com`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${trustedMysukaOriginList} https://res.cloudinary.com https://*.googleapis.com https://*.firebasestorage.app http://127.0.0.1:9199 http://localhost:9199`,
   "font-src 'self' data:",

@@ -38,7 +38,6 @@ export function PublicHeader({
           <Link
             href="/login"
             className="btn btn-primary btn-sm"
-            style={{ backgroundColor: "#007371", borderColor: "#007371" }}
           >
             Masuk
           </Link>

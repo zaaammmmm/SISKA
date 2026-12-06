@@ -20,7 +20,7 @@ const count = (s: Status) => adminReports.filter((r) => r.status === s).length;
 export function AdminDashboard() {
   const total = adminReports.length;
   const parts = statusSteps.map((s) => ({ s, n: count(s), pct: Math.round((count(s) / total) * 100) }));
-  const colors = ["#dabd6f", "#057f84", "#b7d7d4"];
+  const colors = ["#C59B27", "#155E38", "#1B7A43"];
   const stats = [
     { label: "Laporan masuk", icon: Inbox, n: total, cap: "Total pada periode contoh" },
     { label: "Menunggu verifikasi", icon: Clock3, n: parts[0].n, cap: "Perlu peninjauan informasi awal" },
