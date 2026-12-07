@@ -57,4 +57,32 @@ export const redisKeys = {
   profile(uid: string): string {
     return `${resolveRedisKeyPrefix()}:cache:profile:${uid}`;
   },
+
+  ssoTransaction(state: string): string {
+    return `${resolveRedisKeyPrefix()}:sso:tx:${state}`;
+  },
+
+  ssoJtiReplay(jtiHash: string): string {
+    return `${resolveRedisKeyPrefix()}:sso:jti:${jtiHash}`;
+  },
+
+  ssoJwks(jwksUrl: string): string {
+    return `${resolveRedisKeyPrefix()}:sso:jwks:${hashCachePart(jwksUrl)}`;
+  },
+
+  session(sessionHash: string): string {
+    return `${resolveRedisKeyPrefix()}:sess:${sessionHash}`;
+  },
+
+  sessionIndexUid(uid: string): string {
+    return `${resolveRedisKeyPrefix()}:sess:uid:${uid}`;
+  },
+
+  sessionIndexMysukaUser(mysukaUserId: string): string {
+    return `${resolveRedisKeyPrefix()}:sess:mysuka:${mysukaUserId}`;
+  },
+
+  sessionIndexMysukaSid(mysukaSid: string): string {
+    return `${resolveRedisKeyPrefix()}:sess:sid:${mysukaSid}`;
+  },
 } as const;

@@ -1,6 +1,7 @@
 // Verifikator JWT RS256
 
 import { createPublicKey, verify, type KeyObject } from 'node:crypto';
+import { getRedisClient, redisKeys } from '@/server/cache';
 import { ApiError } from '@/server/errors/api-error';
 import {
   SSO_JWT_TYPES,
@@ -172,6 +173,28 @@ export async function fetchJwksKeyByKid(params: {
     }
   }
 
+  // L2 Cache (Upstash Redis — Fail-Open): hemat fetch JWKS saat cold start serverless
+  const redis = getRedisClient();
+  const redisJwksKey = redisKeys.ssoJwks(params.jwksUrl);
+  if (redis) {
+    try {
+      const l2Payload = await redis.get<unknown>(redisJwksKey);
+      if (l2Payload && typeof l2Payload === 'object') {
+        const l2KeysByKid = parseJwksKeyMap(l2Payload);
+        const l2Hit = l2KeysByKid.get(params.kid);
+        if (l2Hit) {
+          jwksCache.set(params.jwksUrl, {
+            keysByKid: l2KeysByKid,
+            expiresAtMs: effectiveNowMs + params.cacheTtlSeconds * 1000,
+          });
+          return l2Hit;
+        }
+      }
+    } catch {
+      // Fail-open ke fetch JWKS langsung dari IdP jika Redis bermasalah
+    }
+  }
+
   const fetchImpl = params.fetchFn ?? globalThis.fetch;
   let response: Response;
   try {
@@ -205,6 +228,12 @@ export async function fetchJwksKeyByKid(params: {
     keysByKid,
     expiresAtMs: effectiveNowMs + params.cacheTtlSeconds * 1000,
   });
+
+  if (redis) {
+    await redis
+      .set(redisJwksKey, body, { ex: Math.max(30, params.cacheTtlSeconds) })
+      .catch(() => undefined);
+  }
 
   const refreshedKey = keysByKid.get(params.kid);
   if (!refreshedKey) {

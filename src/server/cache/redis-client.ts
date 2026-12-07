@@ -30,9 +30,14 @@ export interface RedisZRangeOptions {
 
 export interface RedisClientLike {
   get<T = unknown>(key: string): Promise<T | null>;
+  getdel<T = unknown>(key: string): Promise<T | null>;
   set(key: string, value: unknown, opts?: RedisSetOptions): Promise<unknown>;
   del(...keys: string[]): Promise<number>;
   incr(key: string): Promise<number>;
+  expire(key: string, seconds: number): Promise<number>;
+  sadd(key: string, ...members: string[]): Promise<number>;
+  smembers<T = string[]>(key: string): Promise<T>;
+  srem(key: string, ...members: string[]): Promise<number>;
   ping(): Promise<string>;
   zremrangebyscore(key: string, min: number | string, max: number | string): Promise<number>;
   zadd(key: string, item: RedisZAddItem): Promise<number | null>;

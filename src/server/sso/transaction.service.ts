@@ -4,6 +4,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { withBasePath } from '@/lib/base-path';
 import { getAdminDb } from '@/lib/firebase/admin';
 import { firestoreCollections, toIsoStringOrNull } from '@/lib/firebase/firestore';
+import { getRedisClient, redisKeys } from '@/server/cache';
 import { ApiError } from '@/server/errors/api-error';
 import {
   SSO_LIMITS,
@@ -203,7 +204,28 @@ export async function createSsoTransaction(options?: {
     consumedAt: null,
   };
 
-  await firestoreCollections.ssoTransactions().doc(state).create(txDoc);
+  const redis = getRedisClient();
+  if (redis) {
+    try {
+      const redisPayload: SsoTransactionDocument = {
+        ...txDoc,
+        createdAt: now.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      };
+      await redis.set(redisKeys.ssoTransaction(state), redisPayload, {
+        ex: SSO_LIMITS.TRANSACTION_TTL_SECONDS,
+      });
+    } catch (error) {
+      throw ApiError.internal(
+        error instanceof Error
+          ? error.message
+          : 'Gagal menyimpan transaksi SSO ke Redis.',
+        'Layanan transaksi autentikasi SSO sedang mengalami kendala.',
+      );
+    }
+  } else {
+    await firestoreCollections.ssoTransactions().doc(state).create(txDoc);
+  }
 
   return {
     state,
@@ -248,6 +270,65 @@ export async function consumeSsoTransaction(input: {
   }
 
   const bindingHash = sha256Hex(bindingToken);
+  const redis = getRedisClient();
+
+  if (redis) {
+    let data: SsoTransactionDocument | null;
+    try {
+      data = await redis.getdel<SsoTransactionDocument>(
+        redisKeys.ssoTransaction(rawState),
+      );
+    } catch (error) {
+      throw ApiError.internal(
+        error instanceof Error
+          ? error.message
+          : 'Gagal memvalidasi transaksi SSO dari Redis.',
+        'Layanan transaksi autentikasi SSO sedang mengalami kendala.',
+      );
+    }
+
+    if (!data || typeof data !== 'object') {
+      throw ApiError.validation(
+        'Transaksi autentikasi SSO tidak valid, kedaluwarsa, atau sudah digunakan.',
+      );
+    }
+
+    if (data.consumedAt !== null && data.consumedAt !== undefined) {
+      throw ApiError.validation(
+        'Transaksi autentikasi SSO tidak valid, kedaluwarsa, atau sudah digunakan.',
+      );
+    }
+
+    const expiresAtMs = parseTimestampMs(data.expiresAt);
+    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= now.getTime()) {
+      throw ApiError.validation(
+        'Transaksi autentikasi SSO tidak valid, kedaluwarsa, atau sudah digunakan.',
+      );
+    }
+
+    if (data.redirectUri !== cfg.callbackUrl) {
+      throw ApiError.validation(
+        'Transaksi autentikasi SSO tidak valid, kedaluwarsa, atau sudah digunakan.',
+      );
+    }
+
+    if (
+      !data.codeVerifier ||
+      !timingSafeEqualHex(data.browserBindingHash, bindingHash)
+    ) {
+      throw ApiError.validation(
+        'Transaksi autentikasi SSO tidak valid, kedaluwarsa, atau sudah digunakan.',
+      );
+    }
+
+    return {
+      state: rawState,
+      codeVerifier: data.codeVerifier,
+      redirectUri: data.redirectUri,
+      returnTo: data.returnTo || cfg.dashboardPath,
+    };
+  }
+
   const db = getAdminDb();
   const txRef = firestoreCollections.ssoTransactions().doc(rawState);
 

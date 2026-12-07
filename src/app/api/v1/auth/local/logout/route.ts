@@ -1,5 +1,4 @@
 import { NextRequest } from 'next/server';
-import { firestoreCollections } from '@/lib/firebase/firestore';
 import {
   ApiError,
   jsonSuccess,
@@ -11,11 +10,11 @@ import { SSO_COOKIE_NAMES } from '@/server/sso/config';
 import { assertValidCsrfRequest } from '@/server/sso/csrf';
 import {
   clearSessionCookie,
+  getSiskaSessionRecordByHash,
   readCookieFromRequest,
   revokeSiskaSessionByHash,
 } from '@/server/sso/session.service';
 import { sha256Hex } from '@/server/sso/transaction.service';
-import type { SiskaSessionDocument } from '@/types/domain';
 
 // POST /api/v1/auth/local/logout
 export async function POST(request: NextRequest) {
@@ -26,13 +25,9 @@ export async function POST(request: NextRequest) {
     const rawCookie = readCookieFromRequest(request, SSO_COOKIE_NAMES.SESSION);
     if (rawCookie) {
       const sessionHash = sha256Hex(rawCookie);
-      const snap = await firestoreCollections
-        .siskaSessions()
-        .doc(sessionHash)
-        .get();
+      const session = await getSiskaSessionRecordByHash(sessionHash);
 
-      if (snap.exists) {
-        const session = snap.data() as SiskaSessionDocument;
+      if (session) {
         const isActive =
           session.revokedAt === null || session.revokedAt === undefined;
 

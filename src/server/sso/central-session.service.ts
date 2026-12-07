@@ -7,7 +7,10 @@ import {
   resolveMysukaSsoConfig,
   type MysukaSsoConfig,
 } from '@/server/sso/config';
-import { revokeSiskaSessionByHash } from '@/server/sso/session.service';
+import {
+  patchSiskaSessionFields,
+  revokeSiskaSessionByHash,
+} from '@/server/sso/session.service';
 import type { SiskaSessionDocument } from '@/types/domain';
 
 if (typeof window !== 'undefined') {
@@ -245,10 +248,11 @@ export async function ensureCentralSessionActive(input: {
     );
   }
 
-  await firestoreCollections
-    .siskaSessions()
-    .doc(input.sessionHash)
-    .update({ lastCentralCheckAt: now });
+  await patchSiskaSessionFields(
+    input.sessionHash,
+    { lastCentralCheckAt: now },
+    now,
+  );
 
   return {
     checked: true,
@@ -325,13 +329,14 @@ export async function syncCentralSessionActivity(input: {
     return { synced: false, status: 'failed_nonfatal' };
   }
 
-  await firestoreCollections
-    .siskaSessions()
-    .doc(input.sessionHash)
-    .update({
+  await patchSiskaSessionFields(
+    input.sessionHash,
+    {
       centralActivitySyncedAt: now,
       lastCentralCheckAt: now,
-    });
+    },
+    now,
+  );
 
   return {
     synced: true,

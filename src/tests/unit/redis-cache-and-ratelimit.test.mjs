@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 
 import {
   resetMockFirebaseAdmin,
@@ -48,22 +49,48 @@ import {
   getReportsSummary,
   updateReportStatus,
 } from '@/server/services/report.service';
+import {
+  assertFreshHandoffJti,
+  recordBackchannelLogoutJti,
+} from '@/server/sso/jti-replay.service';
+import {
+  clearJwksCache,
+  fetchJwksKeyByKid,
+} from '@/server/sso/jwt-verifier';
+import {
+  createSiskaSession,
+  getSiskaSessionRecordByHash,
+  patchSiskaSessionFields,
+  revokeMysukaSessionsBySubject,
+  rotateSiskaSession,
+  verifySiskaSessionToken,
+} from '@/server/sso/session.service';
+import {
+  consumeSsoTransaction,
+  createSsoTransaction,
+} from '@/server/sso/transaction.service';
 
 // In-memory mock implementing RedisClientLike (Upstash Redis subset)
 function createMockUpstashRedis(options = {}) {
   const kv = new Map();
+  const sets = new Map();
   const zsets = new Map();
   const counters = new Map();
   const stats = {
     gets: 0,
+    getdels: 0,
     sets: 0,
     dels: 0,
     incrs: 0,
+    sadds: 0,
+    smembers: 0,
+    srems: 0,
     zadds: 0,
   };
 
   return {
     kv,
+    sets,
     zsets,
     stats,
     async ping() {
@@ -79,17 +106,36 @@ function createMockUpstashRedis(options = {}) {
         kv.delete(key);
         return null;
       }
-      return entry.value;
+      return structuredClone(entry.value);
+    },
+    async getdel(key) {
+      stats.getdels += 1;
+      if (options.failRead || options.failWrite) {
+        throw new Error('Simulated Redis GETDEL failure');
+      }
+      const entry = kv.get(key);
+      kv.delete(key);
+      if (!entry) return null;
+      if (entry.expiresAt && Date.now() > entry.expiresAt) {
+        return null;
+      }
+      return structuredClone(entry.value);
     },
     async set(key, value, opts) {
       stats.sets += 1;
       if (options.failWrite) throw new Error('Simulated Redis SET failure');
+      if (opts?.nx) {
+        const existing = kv.get(key);
+        if (existing && (!existing.expiresAt || Date.now() <= existing.expiresAt)) {
+          return null;
+        }
+      }
       const expiresAt = opts?.ex
         ? Date.now() + opts.ex * 1000
         : opts?.px
           ? Date.now() + opts.px
           : null;
-      kv.set(key, { value, expiresAt });
+      kv.set(key, { value: structuredClone(value), expiresAt });
       return 'OK';
     },
     async del(...keys) {
@@ -98,6 +144,7 @@ function createMockUpstashRedis(options = {}) {
       let deleted = 0;
       for (const key of keys) {
         if (kv.delete(key)) deleted += 1;
+        if (sets.delete(key)) deleted += 1;
         if (zsets.delete(key)) deleted += 1;
       }
       return deleted;
@@ -109,6 +156,41 @@ function createMockUpstashRedis(options = {}) {
       counters.set(key, current);
       kv.set(key, { value: current, expiresAt: null });
       return current;
+    },
+    async expire(_key, _seconds) {
+      if (options.failWrite) throw new Error('Simulated Redis EXPIRE failure');
+      return 1;
+    },
+    async sadd(key, ...members) {
+      stats.sadds += 1;
+      if (options.failWrite) throw new Error('Simulated Redis SADD failure');
+      const set = sets.get(key) ?? new Set();
+      let added = 0;
+      for (const m of members) {
+        if (!set.has(m)) {
+          set.add(m);
+          added += 1;
+        }
+      }
+      sets.set(key, set);
+      return added;
+    },
+    async smembers(key) {
+      stats.smembers += 1;
+      if (options.failRead) throw new Error('Simulated Redis SMEMBERS failure');
+      const set = sets.get(key);
+      return set ? Array.from(set) : [];
+    },
+    async srem(key, ...members) {
+      stats.srems += 1;
+      if (options.failWrite) throw new Error('Simulated Redis SREM failure');
+      const set = sets.get(key);
+      if (!set) return 0;
+      let removed = 0;
+      for (const m of members) {
+        if (set.delete(m)) removed += 1;
+      }
+      return removed;
     },
     async zremrangebyscore(key, min, max) {
       if (options.failRateLimit) throw new Error('Simulated Redis ZSET failure');
@@ -425,4 +507,312 @@ test('Fase 2: getReportsSummary, getUnreadNotificationCount, education, dan prof
 
   const prof2 = await getMyProfile(reporterCaller);
   assert.equal(prof2.chatAlias, 'Bunga Melati');
+});
+
+function makeTestSsoConfig() {
+  return {
+    enabled: true,
+    issuer: 'https://mysuka.web.id',
+    clientId: 'siska',
+    clientSecret: 'test_secret_value_123456',
+    callbackUrl: 'https://mysuka.web.id/siska/sso-callback',
+    jwksUrl: 'https://mysuka.web.id/.well-known/jwks.json',
+    dashboardPath: '/siska/dashboard',
+    portalDashboardUrl: 'https://mysuka.web.id/dashboard',
+    launchUrl: 'https://mysuka.web.id/api/sso/launch',
+    exchangeUrl: 'https://mysuka.web.id/api/sso/exchange',
+    sessionStatusUrl: null,
+    sessionActivityUrl: null,
+    idleTimeoutSeconds: 1800,
+    idleWarningSeconds: 120,
+    absoluteLifetimeSeconds: 28800,
+    centralCheckIntervalSeconds: 180,
+    activitySyncThrottleSeconds: 45,
+    jwksCacheTtlSeconds: 300,
+    httpTimeoutMs: 5000,
+    rollout: {
+      allowLocalReporterRegistration: false,
+      allowLocalReporterLogin: false,
+    },
+  };
+}
+
+test('Fase 3: ssoTransactions di Redis memakai SETEX + GETDEL sekali pakai dan fail-closed saat Redis error', async () => {
+  const mockRedis = createMockUpstashRedis();
+  setRedisClientForTesting(mockRedis);
+  const cfg = makeTestSsoConfig();
+
+  const created = await createSsoTransaction({
+    returnTo: '/siska/user/reports',
+    config: cfg,
+  });
+  assert.equal(mockRedis.kv.has(redisKeys.ssoTransaction(created.state)), true);
+
+  const consumed = await consumeSsoTransaction({
+    state: created.state,
+    browserBindingToken: created.browserBindingToken,
+    config: cfg,
+  });
+  assert.equal(consumed.state, created.state);
+  assert.equal(consumed.returnTo, '/siska/user/reports');
+  assert.equal(mockRedis.stats.getdels, 1);
+  assert.equal(mockRedis.kv.has(redisKeys.ssoTransaction(created.state)), false);
+
+  // Replay attempt harus ditolak (sekali pakai)
+  await assert.rejects(
+    () =>
+      consumeSsoTransaction({
+        state: created.state,
+        browserBindingToken: created.browserBindingToken,
+        config: cfg,
+      }),
+    (err) => err instanceof ApiError && err.status === 400,
+  );
+
+  // Fail-closed saat Redis down
+  setRedisClientForTesting(createMockUpstashRedis({ failRead: true, failWrite: true }));
+  await assert.rejects(
+    () => createSsoTransaction({ returnTo: '/siska/dashboard', config: cfg }),
+    (err) => err instanceof ApiError && err.status === 500,
+  );
+});
+
+test('Fase 3: ssoJtiReplay di Redis menegakkan anti-replay atomik (SET NX EX) dan fail-closed saat Redis error', async () => {
+  const mockRedis = createMockUpstashRedis();
+  setRedisClientForTesting(mockRedis);
+
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 60_000);
+
+  await assertFreshHandoffJti({
+    jti: 'jti-redis-handoff-1',
+    sub: 'mysuka-sub-1',
+    expiresAt,
+    now,
+  });
+
+  await assert.rejects(
+    () =>
+      assertFreshHandoffJti({
+        jti: 'jti-redis-handoff-1',
+        sub: 'mysuka-sub-1',
+        expiresAt,
+        now,
+      }),
+    (err) => err instanceof ApiError && err.status === 401,
+  );
+
+  const firstLogout = await recordBackchannelLogoutJti({
+    jti: 'jti-redis-logout-1',
+    sub: 'mysuka-sub-1',
+    expiresAt,
+    now,
+  });
+  assert.equal(firstLogout.isDuplicate, false);
+
+  const secondLogout = await recordBackchannelLogoutJti({
+    jti: 'jti-redis-logout-1',
+    sub: 'mysuka-sub-1',
+    expiresAt,
+    now,
+  });
+  assert.equal(secondLogout.isDuplicate, true);
+
+  // Fail-closed saat Redis error
+  setRedisClientForTesting(createMockUpstashRedis({ failWrite: true }));
+  await assert.rejects(
+    () =>
+      assertFreshHandoffJti({
+        jti: 'jti-redis-fail-closed',
+        sub: 'mysuka-sub-1',
+        expiresAt,
+        now,
+      }),
+    (err) => err instanceof ApiError && err.status === 500,
+  );
+});
+
+test('Fase 3: jwksCache L2 Redis menghemat fetch saat cold start L1 dan mendukung rotasi kid', async () => {
+  clearJwksCache();
+  const mockRedis = createMockUpstashRedis();
+  setRedisClientForTesting(mockRedis);
+
+  const kp1 = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const kp2 = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk1 = { ...kp1.publicKey.export({ format: 'jwk' }), kid: 'kid-v1', use: 'sig', alg: 'RS256' };
+  const jwk2 = { ...kp2.publicKey.export({ format: 'jwk' }), kid: 'kid-v2', use: 'sig', alg: 'RS256' };
+
+  let fetchCount = 0;
+  let activeKeys = [jwk1];
+  const mockFetch = async () => {
+    fetchCount += 1;
+    return new Response(JSON.stringify({ keys: activeKeys }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const jwksUrl = 'https://mysuka.web.id/.well-known/jwks.json';
+  const key1 = await fetchJwksKeyByKid({
+    jwksUrl,
+    kid: 'kid-v1',
+    cacheTtlSeconds: 300,
+    timeoutMs: 3000,
+    fetchFn: mockFetch,
+  });
+  assert.ok(key1);
+  assert.equal(fetchCount, 1);
+  assert.equal(mockRedis.kv.has(redisKeys.ssoJwks(jwksUrl)), true);
+
+  // Simulasi cold start serverless: hapus L1 Map, seharusnya hit L2 Redis tanpa fetch ulang
+  clearJwksCache();
+  const key1FromL2 = await fetchJwksKeyByKid({
+    jwksUrl,
+    kid: 'kid-v1',
+    cacheTtlSeconds: 300,
+    timeoutMs: 3000,
+    fetchFn: mockFetch,
+  });
+  assert.ok(key1FromL2);
+  assert.equal(fetchCount, 1);
+
+  // Rotasi kid baru: L1 & L2 tidak punya kid-v2 -> harus fetch ulang
+  activeKeys = [jwk1, jwk2];
+  const key2 = await fetchJwksKeyByKid({
+    jwksUrl,
+    kid: 'kid-v2',
+    cacheTtlSeconds: 300,
+    timeoutMs: 3000,
+    fetchFn: mockFetch,
+  });
+  assert.ok(key2);
+  assert.equal(fetchCount, 2);
+});
+
+test('Fase 4: siskaSessions di Redis mendukung siklus hidup sesi, rotasi, secondary index SET back-channel logout, dan fail-closed', async () => {
+  const mockRedis = createMockUpstashRedis();
+  setRedisClientForTesting(mockRedis);
+  const cfg = makeTestSsoConfig();
+
+  seedMockDocs([
+    {
+      path: 'users/uid_sso_rep',
+      data: {
+        uid: 'uid_sso_rep',
+        displayName: 'Mahasiswa SSO',
+        email: 'mhs@uin-suka.ac.id',
+        role: 'reporter',
+        authSource: 'mysuka',
+        mysukaUserId: 'mysuka-u-100',
+        status: 'active',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    },
+    {
+      path: 'users/uid_local_op',
+      data: {
+        uid: 'uid_local_op',
+        displayName: 'Operator Lokal',
+        email: 'op@siska.local',
+        role: 'reporter',
+        authSource: 'local',
+        status: 'active',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    },
+  ]);
+
+  const now = new Date();
+  const ssoCreated = await createSiskaSession({
+    uid: 'uid_sso_rep',
+    role: 'reporter',
+    authSource: 'mysuka',
+    mysukaUserId: 'mysuka-u-100',
+    mysukaSid: 'sid-100',
+    now,
+    config: cfg,
+  });
+  const localCreated = await createSiskaSession({
+    uid: 'uid_local_op',
+    role: 'reporter',
+    authSource: 'local',
+    now,
+    config: cfg,
+  });
+
+  // Cek sesi & secondary index SET terbentuk di Redis
+  assert.equal(mockRedis.kv.has(redisKeys.session(ssoCreated.sessionHash)), true);
+  assert.equal(
+    mockRedis.sets.get(redisKeys.sessionIndexMysukaUser('mysuka-u-100'))?.has(ssoCreated.sessionHash),
+    true,
+  );
+  assert.equal(
+    mockRedis.sets.get(redisKeys.sessionIndexMysukaSid('sid-100'))?.has(ssoCreated.sessionHash),
+    true,
+  );
+
+  // Verifikasi & patch aktivitas
+  const verified = await verifySiskaSessionToken(ssoCreated.rawToken, {
+    now: new Date(now.getTime() + 60_000),
+    config: cfg,
+    touchActivity: true,
+  });
+  assert.equal(verified.session.uid, 'uid_sso_rep');
+
+  await patchSiskaSessionFields(
+    ssoCreated.sessionHash,
+    { lastCentralCheckAt: new Date(now.getTime() + 120_000) },
+    new Date(now.getTime() + 120_000),
+  );
+  const patchedRecord = await getSiskaSessionRecordByHash(ssoCreated.sessionHash);
+  assert.ok(patchedRecord?.lastCentralCheckAt);
+
+  // Rotasi sesi: token baru aktif, token lama berstatus session_revoked
+  const rotated = await rotateSiskaSession(ssoCreated.rawToken, {
+    now: new Date(now.getTime() + 180_000),
+    config: cfg,
+  });
+  await assert.rejects(
+    () =>
+      verifySiskaSessionToken(ssoCreated.rawToken, {
+        now: new Date(now.getTime() + 181_000),
+        config: cfg,
+      }),
+    (err) => err instanceof ApiError && err.status === 401 && err.reason === 'session_revoked',
+  );
+
+  // Back-channel logout via secondary index SET mencabut sesi SSO tanpa menyentuh sesi lokal
+  const revokeRes = await revokeMysukaSessionsBySubject({
+    mysukaUserId: 'mysuka-u-100',
+    mysukaSid: 'sid-100',
+    reason: 'backchannel_logout',
+    now: new Date(now.getTime() + 200_000),
+  });
+  assert.equal(revokeRes.revokedCount, 1);
+  assert.deepEqual(revokeRes.affectedUids, ['uid_sso_rep']);
+
+  await assert.rejects(
+    () =>
+      verifySiskaSessionToken(rotated.rawToken, {
+        now: new Date(now.getTime() + 201_000),
+        config: cfg,
+      }),
+    (err) => err instanceof ApiError && err.status === 401 && err.reason === 'session_revoked',
+  );
+
+  // Sesi lokal tetap aktif dan tidak terpengaruh
+  const localVerified = await verifySiskaSessionToken(localCreated.rawToken, {
+    now: new Date(now.getTime() + 201_000),
+    config: cfg,
+  });
+  assert.equal(localVerified.session.uid, 'uid_local_op');
+
+  // Fail-closed saat Redis error
+  setRedisClientForTesting(createMockUpstashRedis({ failRead: true, failWrite: true }));
+  await assert.rejects(
+    () => verifySiskaSessionToken(localCreated.rawToken, { now, config: cfg }),
+    (err) => err instanceof ApiError && err.status === 500,
+  );
 });

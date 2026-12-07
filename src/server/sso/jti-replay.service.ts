@@ -1,7 +1,9 @@
 // Proteksi Replay JTI
 
 import { firestoreCollections } from '@/lib/firebase/firestore';
+import { getRedisClient, redisKeys } from '@/server/cache';
 import { ApiError } from '@/server/errors/api-error';
+import { SSO_LIMITS } from '@/server/sso/config';
 import { sha256Hex } from '@/server/sso/transaction.service';
 import type { SsoJtiReplayDocument } from '@/types/domain';
 
@@ -59,6 +61,35 @@ export async function consumeJtiOnce(input: {
     consumedAt: now,
     expiresAt: input.expiresAt,
   };
+
+  const redis = getRedisClient();
+  if (redis) {
+    const remainingSeconds = Math.ceil(
+      (input.expiresAt.getTime() - now.getTime()) / 1000,
+    );
+    const ttlSeconds = Math.max(
+      60,
+      remainingSeconds + SSO_LIMITS.CLOCK_SKEW_MAX_SECONDS,
+    );
+
+    try {
+      const setResult = await redis.set(redisKeys.ssoJtiReplay(jtiHash), '1', {
+        nx: true,
+        ex: ttlSeconds,
+      });
+      if (setResult === null || setResult === undefined) {
+        return { accepted: false, alreadyUsed: true };
+      }
+      return { accepted: true, alreadyUsed: false };
+    } catch (error) {
+      throw ApiError.internal(
+        error instanceof Error
+          ? error.message
+          : 'Gagal mencatat replay store jti SSO di Redis.',
+        'Layanan validasi replay token SSO sedang mengalami kendala.',
+      );
+    }
+  }
 
   try {
     await firestoreCollections.ssoJtiReplay().doc(jtiHash).create(docData);
