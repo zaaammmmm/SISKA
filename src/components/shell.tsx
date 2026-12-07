@@ -10,7 +10,7 @@ import {
 import { AliasOnboardingModal, AliasStatusNotice } from "@/components/alias-onboarding";
 import { IdleWarningBanner } from "@/components/idle-warning-banner";
 import { Logo } from "@/components/logo";
-import { MysukaNavbar } from "@/components/mysuka-navbar";
+// import { MysukaNavbar } from "@/components/mysuka-navbar";
 import { NotificationCenter } from "@/components/notification-center";
 import { logoutLocalSession } from "@/lib/api-client";
 import { auth } from "@/lib/firebase";
@@ -83,14 +83,14 @@ export function AppShell({ role, children }: { role: Role; children: React.React
 
   return (
     <>
-      <MysukaNavbar
+      {/* <MysukaNavbar
         enabled={isMysukaSession}
         portalDashboardUrl={me.portalDashboardUrl}
         userName={displayName}
         userRole={localRoleLabel}
         theme="dark"
         onReadyChange={setSuperappNavReady}
-      />
+      /> */}
       <div className="shell" data-superapp-nav={superappNavReady ? "true" : undefined}>
         <div className={`overlay ${open ? "open" : ""}`} onClick={() => setOpen(false)} />
       <aside className={`sidebar ${open ? "open" : ""}`} aria-label="Navigasi utama">
