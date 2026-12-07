@@ -20,6 +20,12 @@ import {
   requireAuthorizedUser,
 } from '@/server/authz/permissions';
 import type { AuthenticatedCaller } from '@/server/authz/verify-token';
+import {
+  CACHE_TTL_SECONDS,
+  getOrSetCache,
+  invalidateCacheKeys,
+  redisKeys,
+} from '@/server/cache';
 import { ApiError } from '@/server/errors/api-error';
 import {
   recordAuditEventInBatch,
@@ -118,15 +124,23 @@ export async function getMyProfile(
   caller: AuthenticatedCaller,
 ): Promise<SerializedUserProfile> {
   const authorized = requireAuthorizedUser(caller);
-  const db = getAdminDb();
-  const userRef = db.collection('users').doc(authorized.uid);
-  const snap = await userRef.get();
 
-  if (!snap.exists) {
-    throw ApiError.notFound(INDISTINGUISHABLE_NOT_FOUND_MESSAGE);
-  }
+  return getOrSetCache<SerializedUserProfile>({
+    key: redisKeys.profile(authorized.uid),
+    ttlSeconds: CACHE_TTL_SECONDS.PROFILE,
+    context: 'profile.get',
+    fetcher: async () => {
+      const db = getAdminDb();
+      const userRef = db.collection('users').doc(authorized.uid);
+      const snap = await userRef.get();
 
-  return serializeUserDoc(authorized.uid, snap.data() as DocumentData);
+      if (!snap.exists) {
+        throw ApiError.notFound(INDISTINGUISHABLE_NOT_FOUND_MESSAGE);
+      }
+
+      return serializeUserDoc(authorized.uid, snap.data() as DocumentData);
+    },
+  });
 }
 
 // Pembaruan Profil Pengguna
@@ -183,7 +197,7 @@ export async function updateMyProfile(
   }
 
   try {
-    return await db.runTransaction(async (tx) => {
+    const updatedProfile = await db.runTransaction(async (tx) => {
       const snap = await tx.get(userRef);
       if (!snap.exists) {
         throw ApiError.notFound(INDISTINGUISHABLE_NOT_FOUND_MESSAGE);
@@ -224,6 +238,9 @@ export async function updateMyProfile(
         ...updateFields,
       });
     });
+
+    await invalidateCacheKeys([redisKeys.profile(authorized.uid)], 'profile.update');
+    return updatedProfile;
   } catch (txError) {
     if (uploadedAvatarPath && input.avatar) {
       if (provider === 'cloudinary') {
@@ -283,6 +300,8 @@ export async function provisionReporterProfile(
     .setCustomUserClaims(caller.uid, { role: 'reporter' })
     .catch(() => undefined);
 
+  await invalidateCacheKeys([redisKeys.profile(caller.uid)], 'profile.provision');
+
   return serializeUserDoc(caller.uid, newProfile);
 }
 
@@ -296,7 +315,7 @@ export async function updateMyChatAlias(
   const db = getAdminDb();
   const userRef = db.collection('users').doc(authorized.uid);
 
-  return db.runTransaction(async (tx) => {
+  const updatedProfile = await db.runTransaction(async (tx) => {
     const snap = await tx.get(userRef);
     if (!snap.exists) {
       throw ApiError.notFound(INDISTINGUISHABLE_NOT_FOUND_MESSAGE);
@@ -361,4 +380,7 @@ export async function updateMyChatAlias(
       ...updateFields,
     });
   });
+
+  await invalidateCacheKeys([redisKeys.profile(authorized.uid)], 'profile.alias');
+  return updatedProfile;
 }

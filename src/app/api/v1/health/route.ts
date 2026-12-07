@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { resolveActiveStorageProvider } from '@/lib/cloudinary';
 import { isFirebaseEmulatorMode } from '@/lib/firebase/admin';
+import { checkRedisHealth } from '@/server/cache';
 import { resolveAiServiceConfig } from '@/server/contracts/ai-service.contract';
 import { jsonSuccess, resolveRequestId } from '@/server/errors/api-error';
 
@@ -9,6 +10,7 @@ export async function GET(request: NextRequest) {
   const requestId = resolveRequestId(request);
   const aiConfig = resolveAiServiceConfig();
   const activeStorage = resolveActiveStorageProvider();
+  const redisHealth = await checkRedisHealth();
 
   return jsonSuccess(
     {
@@ -24,6 +26,9 @@ export async function GET(request: NextRequest) {
           : isFirebaseEmulatorMode()
             ? 'firebase_emulator'
             : 'firebase_storage',
+      cacheBackend: redisHealth.enabled
+        ? `upstash_redis_${redisHealth.status}`
+        : 'in_memory_fallback',
       timestamp: new Date().toISOString(),
     },
     requestId,

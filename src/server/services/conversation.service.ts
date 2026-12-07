@@ -24,6 +24,7 @@ import {
   resolveConversationReporterId,
 } from '@/server/authz/permissions';
 import type { AuthenticatedCaller } from '@/server/authz/verify-token';
+import { invalidateCacheKeys, redisKeys } from '@/server/cache';
 import {
   decryptText,
   encryptText,
@@ -408,6 +409,7 @@ export async function sendMessage(
   }
 
   let createdMessage: SerializedMessage;
+  let notifiedUids: string[] = [];
   try {
     createdMessage = await db.runTransaction(async (tx) => {
       const convSnap = await tx.get(convRef);
@@ -462,6 +464,7 @@ export async function sendMessage(
       const notificationRecipients = recipientUid
         ? [recipientUid]
         : (unassignedAdminUsers?.docs ?? []).map((adminUser) => adminUser.id);
+      notifiedUids = notificationRecipients;
       for (const targetUid of notificationRecipients) {
         const notifRef = db.collection('users').doc(targetUid)
           .collection('notifications').doc(`chat_${conversationId}`);
@@ -481,6 +484,12 @@ export async function sendMessage(
 
       return serializeMessageDoc(msgRef.id, msgData);
     });
+    if (notifiedUids.length > 0) {
+      await invalidateCacheKeys(
+        notifiedUids.map((uid) => redisKeys.unreadNotificationCount(uid)),
+        'conversation.sendMessage',
+      );
+    }
   } catch (txError) {
     if (uploadedAttachmentPath) {
       if (provider === 'cloudinary') {
@@ -623,6 +632,13 @@ export async function markConversationAsRead(
       batch.update(notification.ref, { isRead: true, readAt: now });
     }
     await batch.commit();
+  }
+
+  if (unreadConversationNotifications.length > 0) {
+    await invalidateCacheKeys(
+      [redisKeys.unreadNotificationCount(caller.uid)],
+      'conversation.markRead',
+    );
   }
 
   return { conversationId, readAt: now.toISOString(), previousReadAt };

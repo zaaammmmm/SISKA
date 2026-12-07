@@ -267,7 +267,7 @@ test('T1.3: Koleksi SSO terdaftar di firestore.ts, firestore.indexes.json, dan d
 
 // ── T1.4: Audit Actions, Log Redaction, & Rate Limit Policies ───────────────
 
-test('T1.4: Audit SSO tetap 6 field kanonis, redaksi log menyensor token/code/secret, dan rate limit SSO aktif', () => {
+test('T1.4: Audit SSO tetap 6 field kanonis, redaksi log menyensor token/code/secret, dan rate limit SSO aktif', async () => {
   const auditDoc = buildAuditEventData({
     actorUid: 'uid-sso-1',
     action: 'sso.login_succeeded',
@@ -317,8 +317,8 @@ test('T1.4: Audit SSO tetap 6 field kanonis, redaksi log menyensor token/code/se
   assert.equal(RATE_LIMIT_POLICIES.FIREBASE_BRIDGE.action, 'auth:firebase_bridge');
 
   const ssoBurst = { ...RATE_LIMIT_POLICIES.SSO_LAUNCH, maxRequests: 1 };
-  enforceRateLimit('ip-sso-test', ssoBurst);
-  assert.throws(
+  await enforceRateLimit('ip-sso-test', ssoBurst);
+  await assert.rejects(
     () => enforceRateLimit('ip-sso-test', ssoBurst),
     (err) => err instanceof ApiError && err.code === 'RATE_LIMITED' && err.status === 429,
   );

@@ -102,7 +102,7 @@ async function extractBackchannelLogoutToken(request: Request): Promise<string> 
 export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {
-    enforceRateLimit(
+    await enforceRateLimit(
       resolveClientIpKey(request),
       RATE_LIMIT_POLICIES.SSO_BACKCHANNEL_LOGOUT,
     );

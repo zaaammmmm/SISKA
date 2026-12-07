@@ -16,6 +16,14 @@ import {
 import { toIsoDateString } from '@/lib/firebase/firestore';
 import { requireAdmin } from '@/server/authz/permissions';
 import type { AuthenticatedCaller } from '@/server/authz/verify-token';
+import {
+  CACHE_TTL_SECONDS,
+  bumpCacheVersion,
+  getCacheVersion,
+  getOrSetCache,
+  invalidateCacheKeys,
+  redisKeys,
+} from '@/server/cache';
 import { ApiError } from '@/server/errors/api-error';
 import { recordAuditEvent } from '@/server/services/audit.service';
 import type {
@@ -128,63 +136,89 @@ export async function listEducationMaterials(
   query: ListEducationQuery,
   caller?: AuthenticatedCaller | null,
 ): Promise<PaginatedEducationResult> {
-  const db = getAdminDb();
   const isAdmin = caller?.role === 'admin';
+  const isPublicPublishedQuery = !isAdmin || !query.includeDrafts;
 
-  let fsQuery: Query = db.collection('education');
+  const fetchFromFirestore = async (): Promise<PaginatedEducationResult> => {
+    const db = getAdminDb();
+    let fsQuery: Query = db.collection('education');
 
-  if (!isAdmin || !query.includeDrafts) {
-    fsQuery = fsQuery.where('isPublished', '==', true);
-  }
-
-  if (query.category && query.category !== 'all') {
-    fsQuery = fsQuery.where('category', '==', query.category);
-  }
-
-  if (query.tag) {
-    fsQuery = fsQuery.where('tag', '==', query.tag);
-  }
-
-  fsQuery = fsQuery.orderBy('sortOrder', 'asc');
-
-  if (query.cursor) {
-    const cursorSnap = await db.collection('education').doc(query.cursor).get();
-    if (!cursorSnap.exists) {
-      const msg = "Parameter 'cursor' tidak valid.";
-      throw ApiError.validation(msg, { cursor: msg });
+    if (isPublicPublishedQuery) {
+      fsQuery = fsQuery.where('isPublished', '==', true);
     }
-    fsQuery = fsQuery.startAfter(cursorSnap);
-  }
 
-  const snapshot = await fsQuery.limit(query.limit + 1).get();
-  let docs = snapshot.docs;
+    if (query.category && query.category !== 'all') {
+      fsQuery = fsQuery.where('category', '==', query.category);
+    }
 
-  if (query.search) {
-    const qLower = query.search.toLowerCase();
-    docs = docs.filter((doc) => {
-      const data = doc.data();
-      const title = String(data.title ?? '').toLowerCase();
-      const excerpt = String(data.excerpt ?? '').toLowerCase();
-      const tag = String(data.tag ?? '').toLowerCase();
-      return (
-        title.includes(qLower) ||
-        excerpt.includes(qLower) ||
-        tag.includes(qLower)
-      );
-    });
-  }
+    if (query.tag) {
+      fsQuery = fsQuery.where('tag', '==', query.tag);
+    }
 
-  const hasMore = docs.length > query.limit;
-  const pageDocs = hasMore ? docs.slice(0, query.limit) : docs;
+    fsQuery = fsQuery.orderBy('sortOrder', 'asc');
 
-  const items = pageDocs.map((doc) => serializeEducationDoc(doc.id, doc.data()));
-  const nextCursor =
-    hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1].id : null;
+    if (query.cursor) {
+      const cursorSnap = await db.collection('education').doc(query.cursor).get();
+      if (!cursorSnap.exists) {
+        const msg = "Parameter 'cursor' tidak valid.";
+        throw ApiError.validation(msg, { cursor: msg });
+      }
+      fsQuery = fsQuery.startAfter(cursorSnap);
+    }
 
-  return {
-    items,
-    nextCursor,
+    const snapshot = await fsQuery.limit(query.limit + 1).get();
+    let docs = snapshot.docs;
+
+    if (query.search) {
+      const qLower = query.search.toLowerCase();
+      docs = docs.filter((doc) => {
+        const data = doc.data();
+        const title = String(data.title ?? '').toLowerCase();
+        const excerpt = String(data.excerpt ?? '').toLowerCase();
+        const tag = String(data.tag ?? '').toLowerCase();
+        return (
+          title.includes(qLower) ||
+          excerpt.includes(qLower) ||
+          tag.includes(qLower)
+        );
+      });
+    }
+
+    const hasMore = docs.length > query.limit;
+    const pageDocs = hasMore ? docs.slice(0, query.limit) : docs;
+
+    const items = pageDocs.map((doc) => serializeEducationDoc(doc.id, doc.data()));
+    const nextCursor =
+      hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1].id : null;
+
+    return {
+      items,
+      nextCursor,
+    };
   };
+
+  if (!isPublicPublishedQuery) {
+    return fetchFromFirestore();
+  }
+
+  const version = await getCacheVersion(
+    redisKeys.educationVersion(),
+    'education.list',
+  );
+  const fingerprint = JSON.stringify({
+    category: query.category ?? 'all',
+    tag: query.tag ?? '',
+    search: query.search ?? '',
+    cursor: query.cursor ?? '',
+    limit: query.limit,
+  });
+
+  return getOrSetCache<PaginatedEducationResult>({
+    key: redisKeys.educationPublicList(version, fingerprint),
+    ttlSeconds: CACHE_TTL_SECONDS.EDUCATION_LIST,
+    context: 'education.list',
+    fetcher: fetchFromFirestore,
+  });
 }
 
 // Detail Materi Edukasi
@@ -192,33 +226,46 @@ export async function getEducationDetail(
   idOrSlug: string,
   caller?: AuthenticatedCaller | null,
 ): Promise<SerializedEducationItem> {
-  const db = getAdminDb();
   const isAdmin = caller?.role === 'admin';
 
-  let docSnap = await db.collection('education').doc(idOrSlug).get();
+  const fetchFromFirestore = async (): Promise<SerializedEducationItem> => {
+    const db = getAdminDb();
+    let docSnap = await db.collection('education').doc(idOrSlug).get();
 
-  if (!docSnap.exists) {
-    const slugQuery = await db
-      .collection('education')
-      .where('slug', '==', idOrSlug)
-      .limit(1)
-      .get();
-    if (!slugQuery.empty) {
-      docSnap = slugQuery.docs[0];
+    if (!docSnap.exists) {
+      const slugQuery = await db
+        .collection('education')
+        .where('slug', '==', idOrSlug)
+        .limit(1)
+        .get();
+      if (!slugQuery.empty) {
+        docSnap = slugQuery.docs[0];
+      }
     }
+
+    if (!docSnap.exists) {
+      throw ApiError.notFound('Materi edukasi tidak ditemukan.');
+    }
+
+    const data = docSnap.data() as EducationDocument;
+
+    if (!data.isPublished && !isAdmin) {
+      throw ApiError.notFound('Materi edukasi tidak ditemukan.');
+    }
+
+    return serializeEducationDoc(docSnap.id, data);
+  };
+
+  if (isAdmin) {
+    return fetchFromFirestore();
   }
 
-  if (!docSnap.exists) {
-    throw ApiError.notFound('Materi edukasi tidak ditemukan.');
-  }
-
-  const data = docSnap.data() as EducationDocument;
-
-  if (!data.isPublished && !isAdmin) {
-    throw ApiError.notFound('Materi edukasi tidak ditemukan.');
-  }
-
-  return serializeEducationDoc(docSnap.id, data);
+  return getOrSetCache<SerializedEducationItem>({
+    key: redisKeys.educationDetail(idOrSlug),
+    ttlSeconds: CACHE_TTL_SECONDS.EDUCATION_DETAIL,
+    context: 'education.detail',
+    fetcher: fetchFromFirestore,
+  });
 }
 
 // Pembuatan Materi Edukasi
@@ -291,6 +338,17 @@ export async function createEducationMaterial(
     occurredAt: now,
   });
 
+  await Promise.all([
+    bumpCacheVersion(redisKeys.educationVersion(), 'education.create'),
+    invalidateCacheKeys(
+      [
+        redisKeys.educationDetail(docRef.id),
+        redisKeys.educationDetail(generatedSlug),
+      ],
+      'education.create',
+    ),
+  ]);
+
   return serializeEducationDoc(docRef.id, docData);
 }
 
@@ -353,6 +411,18 @@ export async function updateEducationMaterial(
     occurredAt: now,
   });
 
+  await Promise.all([
+    bumpCacheVersion(redisKeys.educationVersion(), 'education.update'),
+    invalidateCacheKeys(
+      [
+        redisKeys.educationDetail(id),
+        existing.slug ? redisKeys.educationDetail(existing.slug) : null,
+        updateData.slug ? redisKeys.educationDetail(updateData.slug) : null,
+      ],
+      'education.update',
+    ),
+  ]);
+
   const merged = { ...existing, ...updateData };
   return serializeEducationDoc(id, merged);
 }
@@ -400,6 +470,17 @@ export async function deleteEducationMaterial(
     requestId,
     occurredAt: new Date(),
   });
+
+  await Promise.all([
+    bumpCacheVersion(redisKeys.educationVersion(), 'education.delete'),
+    invalidateCacheKeys(
+      [
+        redisKeys.educationDetail(id),
+        existingData.slug ? redisKeys.educationDetail(existingData.slug) : null,
+      ],
+      'education.delete',
+    ),
+  ]);
 
   return { id, deleted: true };
 }

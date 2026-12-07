@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
       throw ApiError.forbidden('Klaim otoritas admin tidak terverifikasi.');
     }
 
-    enforceRateLimit(verified.session.uid, RATE_LIMIT_POLICIES.FIREBASE_BRIDGE);
+    await enforceRateLimit(verified.session.uid, RATE_LIMIT_POLICIES.FIREBASE_BRIDGE);
 
     const customToken = await getAdminAuth().createCustomToken(
       verified.session.uid,

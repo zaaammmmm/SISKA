@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
       requestId,
     });
 
-    enforceRateLimit(verified.session.uid, RATE_LIMIT_POLICIES.AUTH_ACTIVITY);
+    await enforceRateLimit(verified.session.uid, RATE_LIMIT_POLICIES.AUTH_ACTIVITY);
 
     await ensureCentralSessionActive({
       sessionHash: verified.sessionHash,

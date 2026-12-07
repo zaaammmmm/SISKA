@@ -75,7 +75,7 @@ export const GET = withAuthenticatedRoute(
 // POST /api/v1/admin/ai-documents
 export const POST = withAuthenticatedRoute(
   async ({ request, requestId, caller }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
     let file: string;
     let cite: string;
     let content: string;
@@ -119,7 +119,7 @@ export const POST = withAuthenticatedRoute(
 // DELETE /api/v1/admin/ai-documents
 export const DELETE = withAuthenticatedRoute(
   async ({ request, requestId, caller }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
     const body = await parseJsonObject(request);
     assertAllowlistedKeys(body, ['file', 'reset'], 'penghapusan dokumen SISKA AI');
 

@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
   };
 
   try {
-    enforceRateLimit(
+    await enforceRateLimit(
       resolveClientIpKey(request),
       RATE_LIMIT_POLICIES.SSO_CALLBACK,
     );

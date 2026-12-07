@@ -22,7 +22,7 @@ export const GET = withAuthenticatedRoute(
 // POST /api/v1/admin/knowledge-documents
 export const POST = withAuthenticatedRoute(
   async ({ request, requestId, caller }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
     const formData = await request.formData();
     const upload = await validateKnowledgePdfFormData(formData);
     const created = await uploadKnowledgeDocument(caller, upload, requestId);

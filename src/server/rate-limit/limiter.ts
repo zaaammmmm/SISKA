@@ -1,5 +1,7 @@
-// Pembatas Laju Permintaan
+// Pembatas Laju Permintaan (Upstash Redis Sliding Window + In-Memory Fallback)
 
+import { randomUUID } from 'node:crypto';
+import { getRedisClient, redisKeys } from '@/server/cache';
 import { ApiError } from '@/server/errors/api-error';
 
 export interface RateLimitRule {
@@ -78,8 +80,11 @@ interface WindowEntry {
 
 const buckets = new Map<string, WindowEntry>();
 
-// Pemeriksaan Kuota Permintaan
-export function enforceRateLimit(subjectKey: string, rule: RateLimitRule): void {
+export function clearInMemoryRateLimitBuckets(): void {
+  buckets.clear();
+}
+
+function enforceInMemoryRateLimit(subjectKey: string, rule: RateLimitRule): void {
   const now = Date.now();
   const windowStart = now - rule.windowMs;
   const mapKey = `${rule.action}:${subjectKey}`;
@@ -98,4 +103,58 @@ export function enforceRateLimit(subjectKey: string, rule: RateLimitRule): void 
 
   validTimestamps.push(now);
   buckets.set(mapKey, { timestamps: validTimestamps });
+}
+
+// Pemeriksaan Kuota Permintaan (Redis Sliding Window dengan Fallback In-Memory)
+export async function enforceRateLimit(
+  subjectKey: string,
+  rule: RateLimitRule,
+): Promise<void> {
+  const client = getRedisClient();
+  if (!client) {
+    enforceInMemoryRateLimit(subjectKey, rule);
+    return;
+  }
+
+  const now = Date.now();
+  const windowStart = now - rule.windowMs;
+  const key = redisKeys.rateLimit(rule.action, subjectKey);
+
+  try {
+    await client.zremrangebyscore(key, 0, windowStart);
+    const currentCount = await client.zcard(key);
+
+    if (currentCount >= rule.maxRequests) {
+      const oldest = await client.zrange<(string | number)[]>(key, 0, 0, {
+        withScores: true,
+      });
+      const parsedOldest =
+        Array.isArray(oldest) && oldest.length >= 2 ? Number(oldest[1]) : now;
+      const oldestInWindow = Number.isFinite(parsedOldest) ? parsedOldest : now;
+      const retryAfterMs = Math.max(1000, oldestInWindow + rule.windowMs - now);
+      const retryAfterSeconds = Math.ceil(retryAfterMs / 1000);
+      throw ApiError.rateLimited(retryAfterSeconds);
+    }
+
+    const member = `${now}:${randomUUID()}`;
+    await client.zadd(key, { score: now, member });
+    await client.pexpire(key, rule.windowMs);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+
+    // Fail-open ke in-memory fallback agar layanan pelaporan tetap tersedia saat Redis gangguan
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(
+      JSON.stringify({
+        level: 'warn',
+        subsystem: 'rate_limiter',
+        action: rule.action,
+        fallback: 'in_memory',
+        error: message.slice(0, 200),
+      }),
+    );
+    enforceInMemoryRateLimit(subjectKey, rule);
+  }
 }

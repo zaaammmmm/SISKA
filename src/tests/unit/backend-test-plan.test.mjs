@@ -777,9 +777,9 @@ test('PRIV-01, Rate Limiting, & Integritas Spesifikasi: Audit event hanya memuat
 
   // Rate limiter menolak request ke-(N+1) dengan 429 RATE_LIMITED + header Retry-After
   const testRule = { action: 'test:burst', maxRequests: 2, windowMs: 60_000 };
-  enforceRateLimit('user_rate_test', testRule);
-  enforceRateLimit('user_rate_test', testRule);
-  assert.throws(
+  await enforceRateLimit('user_rate_test', testRule);
+  await enforceRateLimit('user_rate_test', testRule);
+  await assert.rejects(
     () => enforceRateLimit('user_rate_test', testRule),
     (err) =>
       err instanceof ApiError &&

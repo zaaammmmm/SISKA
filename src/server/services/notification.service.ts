@@ -10,6 +10,12 @@ import { getAdminDb } from '@/lib/firebase/admin';
 import { toIsoDateString, toIsoStringOrNull } from '@/lib/firebase/firestore';
 import { requireAdmin, requireRole } from '@/server/authz/permissions';
 import type { AuthenticatedCaller } from '@/server/authz/verify-token';
+import {
+  CACHE_TTL_SECONDS,
+  getOrSetCache,
+  invalidateCacheKeys,
+  redisKeys,
+} from '@/server/cache';
 import { ApiError } from '@/server/errors/api-error';
 import { recordAuditEvent } from '@/server/services/audit.service';
 import type {
@@ -93,6 +99,10 @@ export async function createNotification(
     params.batch.set(docRef, docData);
   } else {
     await docRef.set(docData);
+    await invalidateCacheKeys(
+      [redisKeys.unreadNotificationCount(params.recipientUid)],
+      'notification.create',
+    );
   }
 
   return serializeNotificationDoc(docRef.id, docData);
@@ -153,39 +163,52 @@ export async function getUnreadNotificationCount(
   caller: AuthenticatedCaller,
 ): Promise<UnreadNotificationCountResult> {
   const authorized = requireRole(caller, ['reporter', 'admin']);
-  const db = getAdminDb();
 
-  const snapshot = await db
-    .collection('users')
-    .doc(authorized.uid)
-    .collection('notifications')
-    .where('isRead', '==', false)
-    .get();
+  return getOrSetCache<UnreadNotificationCountResult>({
+    key: redisKeys.unreadNotificationCount(authorized.uid),
+    ttlSeconds: CACHE_TTL_SECONDS.NOTIFICATIONS_UNREAD_COUNT,
+    context: 'notification.unreadCount',
+    fetcher: async () => {
+      const db = getAdminDb();
 
-  const reportTargets = new Set<string>();
-  const chatSources = new Set<string>();
-  let otherCount = 0;
+      const snapshot = await db
+        .collection('users')
+        .doc(authorized.uid)
+        .collection('notifications')
+        .where('isRead', '==', false)
+        .get();
 
-  for (const doc of snapshot.docs) {
-    const data = doc.data() ?? {};
-    const targetId = typeof data.targetId === 'string' && data.targetId ? data.targetId : null;
+      const reportTargets = new Set<string>();
+      const chatSources = new Set<string>();
+      let otherCount = 0;
 
-    if (data.targetType === 'report') {
-      reportTargets.add(targetId ?? `notif:${doc.id}`);
-    } else if (data.targetType === 'conversation') {
-      const senderUid =
-        typeof data.senderUid === 'string' && data.senderUid ? data.senderUid : null;
-      chatSources.add(senderUid ? `user:${senderUid}` : `conv:${targetId ?? doc.id}`);
-    } else {
-      otherCount += 1;
-    }
-  }
+      for (const doc of snapshot.docs) {
+        const data = doc.data() ?? {};
+        const targetId =
+          typeof data.targetId === 'string' && data.targetId ? data.targetId : null;
 
-  return {
-    unreadCount: reportTargets.size + chatSources.size + otherCount,
-    unreadReportCount: reportTargets.size,
-    unreadConversationCount: chatSources.size,
-  };
+        if (data.targetType === 'report') {
+          reportTargets.add(targetId ?? `notif:${doc.id}`);
+        } else if (data.targetType === 'conversation') {
+          const senderUid =
+            typeof data.senderUid === 'string' && data.senderUid
+              ? data.senderUid
+              : null;
+          chatSources.add(
+            senderUid ? `user:${senderUid}` : `conv:${targetId ?? doc.id}`,
+          );
+        } else {
+          otherCount += 1;
+        }
+      }
+
+      return {
+        unreadCount: reportTargets.size + chatSources.size + otherCount,
+        unreadReportCount: reportTargets.size,
+        unreadConversationCount: chatSources.size,
+      };
+    },
+  });
 }
 
 // Tandai Satu Terbaca
@@ -212,6 +235,11 @@ export async function markNotificationAsRead(
     isRead: true,
     readAt: now,
   });
+
+  await invalidateCacheKeys(
+    [redisKeys.unreadNotificationCount(authorized.uid)],
+    'notification.markRead',
+  );
 
   const updatedData = {
     ...snap.data(),
@@ -274,6 +302,11 @@ export async function markAllNotificationsAsRead(
     await batch.commit();
   }
 
+  await invalidateCacheKeys(
+    [redisKeys.unreadNotificationCount(authorized.uid)],
+    'notification.markAllRead',
+  );
+
   return { markedCount: snapshot.docs.length };
 }
 
@@ -309,6 +342,11 @@ export async function markNotificationsReadByTarget(
     }
     await batch.commit();
   }
+
+  await invalidateCacheKeys(
+    [redisKeys.unreadNotificationCount(authorized.uid)],
+    'notification.markReadByTarget',
+  );
 
   return { markedCount: unread.length };
 }
@@ -379,6 +417,11 @@ export async function broadcastNotificationByAdmin(
     requestId,
     occurredAt: now,
   });
+
+  await invalidateCacheKeys(
+    userDocs.map((uDoc) => redisKeys.unreadNotificationCount(uDoc.id)),
+    'notification.broadcast',
+  );
 
   return {
     sentCount: userDocs.length,

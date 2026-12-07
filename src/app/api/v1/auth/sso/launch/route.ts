@@ -17,7 +17,7 @@ function resolveClientIpKey(request: Request): string {
 export async function GET(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {
-    enforceRateLimit(
+    await enforceRateLimit(
       resolveClientIpKey(request),
       RATE_LIMIT_POLICIES.SSO_LAUNCH,
     );

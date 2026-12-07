@@ -38,7 +38,7 @@ function resolveClientIpKey(request: Request): string {
 export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {
-    enforceRateLimit(
+    await enforceRateLimit(
       resolveClientIpKey(request),
       RATE_LIMIT_POLICIES.LOCAL_LOGIN,
     );

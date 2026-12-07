@@ -28,7 +28,7 @@ export const GET = withAuthenticatedRoute(
 // POST /api/v1/reports
 export const POST = withAuthenticatedRoute(
   async ({ request, requestId, caller }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.CREATE_REPORT);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.CREATE_REPORT);
     const rawBody = await parseJsonObject(request);
     const input = validateCreateReportInput(rawBody);
     const created = await createReport(caller, input, requestId);

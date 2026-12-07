@@ -12,6 +12,12 @@ import {
 } from '@/server/authz/permissions';
 import type { AuthenticatedCaller } from '@/server/authz/verify-token';
 import {
+  CACHE_TTL_SECONDS,
+  getOrSetCache,
+  invalidateCacheKeys,
+  redisKeys,
+} from '@/server/cache';
+import {
   decryptJson,
   encryptJson,
   isEncryptedPayload,
@@ -230,6 +236,17 @@ export async function createReport(
 
   await batch.commit();
 
+  await invalidateCacheKeys(
+    [
+      redisKeys.reportsSummaryReporter(authorized.uid),
+      redisKeys.reportsSummaryAdmin(),
+      ...adminUsers.docs.map((adminUser) =>
+        redisKeys.unreadNotificationCount(adminUser.id),
+      ),
+    ],
+    'report.create',
+  );
+
   return serializeReportDoc(reportRef.id, reportData);
 }
 
@@ -437,6 +454,19 @@ export async function updateReportStatus(
     return toSerializedReport(reportId, updatedPayload);
   });
 
+  await invalidateCacheKeys(
+    [
+      redisKeys.reportsSummaryAdmin(),
+      updatedReport.reporterId
+        ? redisKeys.reportsSummaryReporter(updatedReport.reporterId)
+        : null,
+      updatedReport.reporterId
+        ? redisKeys.unreadNotificationCount(updatedReport.reporterId)
+        : null,
+    ],
+    'report.updateStatus',
+  );
+
   return updatedReport;
 }
 
@@ -445,34 +475,49 @@ export async function getReportsSummary(
   caller: AuthenticatedCaller,
 ): Promise<ReportsSummaryResult> {
   const authorized = requireRole(caller, ['reporter', 'admin']);
-  const db = getAdminDb();
+  const isAdmin = authorized.role === 'admin';
+  const cacheKey = isAdmin
+    ? redisKeys.reportsSummaryAdmin()
+    : redisKeys.reportsSummaryReporter(authorized.uid);
+  const ttlSeconds = isAdmin
+    ? CACHE_TTL_SECONDS.REPORTS_SUMMARY_ADMIN
+    : CACHE_TTL_SECONDS.REPORTS_SUMMARY_REPORTER;
 
-  const byStatus: Record<ReportStatus, number> = {
-    submitted: 0,
-    under_review: 0,
-    in_progress: 0,
-    resolved: 0,
-    rejected: 0,
-  };
+  return getOrSetCache<ReportsSummaryResult>({
+    key: cacheKey,
+    ttlSeconds,
+    context: 'report.summary',
+    fetcher: async () => {
+      const db = getAdminDb();
 
-  const snap = await db.collection('reports').get();
-  let total = 0;
+      const byStatus: Record<ReportStatus, number> = {
+        submitted: 0,
+        under_review: 0,
+        in_progress: 0,
+        resolved: 0,
+        rejected: 0,
+      };
 
-  for (const doc of snap.docs) {
-    const decoded = decodeReportDocument(doc.data());
-    if (authorized.role === 'reporter' && decoded.reporterId !== authorized.uid) {
-      continue;
-    }
-    const status = decoded.status;
-    if (status && (REPORT_STATUSES as readonly string[]).includes(status)) {
-      byStatus[status] += 1;
-      total += 1;
-    }
-  }
+      const snap = await db.collection('reports').get();
+      let total = 0;
 
-  return {
-    scope: authorized.role === 'admin' ? 'admin_global' : 'reporter_own',
-    total,
-    byStatus,
-  };
+      for (const doc of snap.docs) {
+        const decoded = decodeReportDocument(doc.data());
+        if (authorized.role === 'reporter' && decoded.reporterId !== authorized.uid) {
+          continue;
+        }
+        const status = decoded.status;
+        if (status && (REPORT_STATUSES as readonly string[]).includes(status)) {
+          byStatus[status] += 1;
+          total += 1;
+        }
+      }
+
+      return {
+        scope: isAdmin ? 'admin_global' : 'reporter_own',
+        total,
+        byStatus,
+      };
+    },
+  });
 }

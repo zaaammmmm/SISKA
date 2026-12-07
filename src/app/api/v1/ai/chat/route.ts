@@ -16,7 +16,7 @@ export const maxDuration = 60;
 // POST /api/v1/ai/chat
 export const POST = withAuthenticatedRoute(
   async ({ request, requestId, caller }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.AI_CHAT);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.AI_CHAT);
     const rawBody = await parseJsonObject(request);
     const input = validateAiChatInput(rawBody);
     const response = await answerGeneralQuestion(caller, input, requestId);

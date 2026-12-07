@@ -25,7 +25,7 @@ export const GET = withAuthenticatedRoute(
 // POST /api/v1/conversations
 export const POST = withAuthenticatedRoute(
   async ({ request, requestId, caller }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.SEND_MESSAGE);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.SEND_MESSAGE);
     const rawBody = await parseJsonObject(request);
     const input = validateCreateConversationInput(rawBody);
     const result = await createOrOpenConversation(caller, input);

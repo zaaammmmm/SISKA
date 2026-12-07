@@ -13,7 +13,7 @@ import {
 // PATCH /api/v1/profile/alias
 export const PATCH = withAuthenticatedRoute(
   async ({ request, requestId, caller }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.PROFILE_ALIAS);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.PROFILE_ALIAS);
     const rawBody = await parseJsonObject(request);
     const input = validateUpdateProfileAliasInput(rawBody);
     const updated = await updateMyChatAlias(caller, input, requestId);
