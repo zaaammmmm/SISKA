@@ -11,7 +11,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit",
-    "test": "node --experimental-strip-types --import ./src/tests/ts-alias-loader.mjs --test src/tests/unit/backend-test-plan.test.mjs src/tests/unit/redis-cache-and-ratelimit.test.mjs src/tests/unit/ai-reply.test.mjs src/tests/unit/ai-pdf-extractor.test.mjs src/tests/unit/education-notification.test.mjs src/tests/unit/authz-canonical-fields.test.mjs src/tests/unit/cloudinary-integration.test.mjs src/tests/unit/encryption.test.mjs src/tests/unit/next-config-path.test.mjs src/tests/unit/api-client-path.test.mjs src/tests/unit/profile-alias.test.mjs src/tests/unit/sso-phase1-phase2.test.mjs src/tests/unit/sso-phase3-phase4.test.mjs src/tests/unit/sso-phase5-phase6.test.mjs src/tests/unit/sso-phase7.test.mjs src/tests/unit/sso-phase8-hardening.test.mjs src/tests/integration/sso-flow.test.mjs",
+    "test": "node --experimental-strip-types --import ./src/tests/ts-alias-loader.mjs --test src/tests/unit/backend-test-plan.test.mjs src/tests/unit/redis-cache-and-ratelimit.test.mjs src/tests/unit/openapi-spec.test.mjs src/tests/unit/ai-reply.test.mjs src/tests/unit/ai-pdf-extractor.test.mjs src/tests/unit/education-notification.test.mjs src/tests/unit/authz-canonical-fields.test.mjs src/tests/unit/cloudinary-integration.test.mjs src/tests/unit/encryption.test.mjs src/tests/unit/next-config-path.test.mjs src/tests/unit/api-client-path.test.mjs src/tests/unit/profile-alias.test.mjs src/tests/unit/sso-phase1-phase2.test.mjs src/tests/unit/sso-phase3-phase4.test.mjs src/tests/unit/sso-phase5-phase6.test.mjs src/tests/unit/sso-phase7.test.mjs src/tests/unit/sso-phase8-hardening.test.mjs src/tests/integration/sso-flow.test.mjs",
     "test:sso": "node --experimental-strip-types --import ./src/tests/ts-alias-loader.mjs --test src/tests/unit/sso-phase1-phase2.test.mjs src/tests/unit/sso-phase3-phase4.test.mjs src/tests/unit/sso-phase5-phase6.test.mjs src/tests/unit/sso-phase7.test.mjs src/tests/unit/sso-phase8-hardening.test.mjs src/tests/integration/sso-flow.test.mjs",
     "test:sso:integration": "node --experimental-strip-types --import ./src/tests/ts-alias-loader.mjs --test src/tests/integration/sso-flow.test.mjs",
     "seed:dry": "node seed.mjs --dry-run",
@@ -35,6 +35,7 @@
     "pdfjs-dist": "^4.10.38",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "swagger-ui-dist": "^5.36.0",
     "zustand": "^5.0.5"
   },
   "devDependencies": {

@@ -1,3 +1,7 @@
+# CATATAN: Arsip draft baseline awal.
+# Spesifikasi OpenAPI 3.1.0 kanonis terbaru disajikan secara dinamis melalui:
+#   - JSON Spec : GET /siska/openapi.json (sumber: src/server/openapi/)
+#   - Swagger UI: GET /siska/docs
 openapi: 3.1.0
 info:
   title: SISKA API

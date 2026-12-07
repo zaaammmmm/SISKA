@@ -24,4 +24,5 @@ export {
 } from '@/server/rate-limit/limiter';
 export * from '@/server/contracts/ai-service.contract';
 export * from '@/server/contracts/backend-api.manifest';
+export * from '@/server/openapi';
 export * from '@/server/sso';
