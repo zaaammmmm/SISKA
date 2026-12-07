@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { SwaggerDocs } from '@/components/swagger-docs';
 
 export const metadata: Metadata = {
-  title: 'SISKA API Documentation (Swagger UI)',
+  title: 'SISKA API Documentation',
   description:
     'Dokumentasi interaktif OpenAPI 3.1.0 untuk REST API Backend SISKA.',
   robots: {

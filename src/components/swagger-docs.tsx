@@ -62,7 +62,7 @@ export function SwaggerDocs() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4">
           <div>
             <h1 className="text-xl font-semibold text-slate-900">
-              SISKA Backend API — Swagger UI
+              SISKA Backend API
             </h1>
             <p className="text-sm text-slate-600">
               OpenAPI 3.1.0 • My-SUKA SSO v1.1.0 • Upstash Redis • Firebase Admin SDK
