@@ -878,8 +878,8 @@ body:has(.shell[data-superapp-nav="true"]) .skip-link:focus { top: 76px; }
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cs-menu { animation: none; }
-  .cs-chevron { transition: none; }
+  .cs-menu, .menu, .notification-panel { animation: none; }
+  .cs-chevron, .chat-sheet, .chat-sheet-backdrop { transition: none; }
 }
 .field input[type="file"] { font-size: .875rem; color: var(--text); padding: 6px 0; max-width: 100%; }
 .field input[type="file"]::file-selector-button { margin-right: 14px; min-height: 42px; padding: 0 18px; border: 1.5px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
@@ -1122,7 +1122,7 @@ button.input-icon svg { width: 20px; height: 20px; }
 .user-btn { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 12px 0 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; font-size: .875rem; font-weight: 600; color: var(--ink); }
 .user-btn:hover { border-color: var(--primary); }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: .75rem; font-weight: 600; }
-.menu { position: absolute; right: 0; top: calc(100% + 10px); min-width: 196px; max-width: calc(100vw - 32px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--sh-2); padding: 6px; z-index: 50; }
+.menu { position: absolute; right: 0; top: calc(100% + 10px); min-width: 196px; max-width: calc(100vw - 32px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--sh-2); padding: 6px; z-index: 50; transform-origin: top right; animation: csDropDown 180ms var(--ms-easing) forwards; }
 .menu a, .menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 12px; border-radius: 10px; border: 0; background: none; font-size: .875rem; font-weight: 500; color: var(--ink); text-align: left; white-space: nowrap; }
 .menu a:hover, .menu button:hover { background: var(--bg); }
 .menu svg { width: 18px; height: 18px; color: var(--muted); }
@@ -1131,7 +1131,7 @@ button.input-icon svg { width: 20px; height: 20px; }
 .mobile-brand, .bottom-nav, .chat-sheet-backdrop, .chat-sheet { display: none; }
 .overlay { display: none; }
 .notification-shell { position: relative; }
-.notification-panel { position: absolute; right: 0; top: calc(100% + 10px); width: min(410px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--sh-2); overflow: hidden; z-index: 50; }
+.notification-panel { position: absolute; right: 0; top: calc(100% + 10px); width: min(410px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--sh-2); overflow: hidden; z-index: 50; transform-origin: top right; animation: csDropDown 180ms var(--ms-easing) forwards; }
 .notification-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .notification-header strong { display: block; color: var(--ink); }
 .notification-header small { color: var(--muted); font-size: .8125rem; }
@@ -1457,13 +1457,23 @@ button.input-icon svg { width: 20px; height: 20px; }
     font-variant-numeric: tabular-nums;
   }
 
-  /* Bottom Sheet Pilihan Chat (Admin / SISKA AI) */
+  /* Bottom Sheet Pilihan Chat (Admin / SISKA AI) — animasi masuk & keluar halus */
   .chat-sheet-backdrop {
     display: block;
     position: fixed;
     inset: 0;
     background: rgba(20, 38, 27, 0.45);
     z-index: 65;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 220ms var(--ms-easing), visibility 0s linear 220ms;
+  }
+  .chat-sheet-backdrop.open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 220ms var(--ms-easing), visibility 0s linear 0s;
   }
   .chat-sheet {
     display: block;
@@ -1479,6 +1489,18 @@ button.input-icon svg { width: 20px; height: 20px; }
     border-radius: 20px 20px 0 0;
     box-shadow: 0 -12px 32px rgba(20, 38, 27, 0.16);
     padding: 10px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+    transform: translateY(100%);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 240ms var(--ms-easing), opacity 200ms var(--ms-easing), visibility 0s linear 240ms;
+  }
+  .chat-sheet.open {
+    transform: translateY(0);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 240ms var(--ms-easing), opacity 200ms var(--ms-easing), visibility 0s linear 0s;
   }
   .chat-sheet-handle {
     width: 40px;

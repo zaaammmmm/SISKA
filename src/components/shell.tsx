@@ -274,14 +274,19 @@ export function AppShell({ role, children }: { role: Role; children: React.React
         )}
       </nav>
 
-      {!admin && chatSheetOpen && (
+      {!admin && (
         <>
-          <div className="chat-sheet-backdrop" onClick={() => setChatSheetOpen(false)} aria-hidden="true" />
+          <div
+            className={`chat-sheet-backdrop ${chatSheetOpen ? "open" : ""}`}
+            onClick={() => setChatSheetOpen(false)}
+            aria-hidden="true"
+          />
           <div
             id="mobile-chat-sheet"
-            className="chat-sheet"
+            className={`chat-sheet ${chatSheetOpen ? "open" : ""}`}
             role="dialog"
-            aria-modal="true"
+            aria-modal={chatSheetOpen}
+            aria-hidden={!chatSheetOpen}
             aria-labelledby="mobile-chat-sheet-title"
           >
             <div className="chat-sheet-handle" aria-hidden="true" />
@@ -293,6 +298,7 @@ export function AppShell({ role, children }: { role: Role; children: React.React
               <button
                 type="button"
                 className="chat-sheet-close"
+                tabIndex={chatSheetOpen ? undefined : -1}
                 onClick={() => setChatSheetOpen(false)}
                 aria-label="Tutup pilihan chat"
               >
@@ -303,6 +309,7 @@ export function AppShell({ role, children }: { role: Role; children: React.React
               <Link
                 href="/user/chat"
                 className={`chat-sheet-option ${isActive({ href: "/user/chat" }) ? "active" : ""}`}
+                tabIndex={chatSheetOpen ? undefined : -1}
                 onClick={() => setChatSheetOpen(false)}
               >
                 <span className="chat-sheet-option-icon"><Headset aria-hidden /></span>
@@ -318,6 +325,7 @@ export function AppShell({ role, children }: { role: Role; children: React.React
               <Link
                 href="/user/ai"
                 className={`chat-sheet-option ${isActive({ href: "/user/ai" }) ? "active" : ""}`}
+                tabIndex={chatSheetOpen ? undefined : -1}
                 onClick={() => setChatSheetOpen(false)}
               >
                 <span className="chat-sheet-option-icon"><Bot aria-hidden /></span>
