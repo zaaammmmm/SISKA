@@ -86,7 +86,7 @@
 
   --ms-font: var(--font-jakarta), "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --superapp-nav-h: 0px;
-  --bottom-nav-h: 64px;
+  --bottom-nav-h: 76px;
   --bottom-nav-total: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px));
 
   /* Pemetaan Token Semantik SISKA -> My-SUKA */
@@ -878,8 +878,8 @@ body:has(.shell[data-superapp-nav="true"]) .skip-link:focus { top: 76px; }
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cs-menu, .menu, .notification-panel { animation: none; }
-  .cs-chevron, .chat-sheet, .chat-sheet-backdrop { transition: none; }
+  .cs-menu, .menu, .notification-panel, .bottom-nav-indicator-pill.is-jelly { animation: none; }
+  .cs-chevron, .chat-sheet, .chat-sheet-backdrop, .bottom-nav-indicator { transition: none; }
 }
 .field input[type="file"] { font-size: .875rem; color: var(--text); padding: 6px 0; max-width: 100%; }
 .field input[type="file"]::file-selector-button { margin-right: 14px; min-height: 42px; padding: 0 18px; border: 1.5px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
@@ -1166,7 +1166,7 @@ button.input-icon svg { width: 20px; height: 20px; }
 .stat:first-child .stat-top { color: var(--ms-color-text-on-primary-muted); }
 .stat:first-child .stat-num { color: #fff; }
 .stat-top { color: var(--muted); font-size: .8125rem; font-weight: 500; line-height: 1.4; min-height: 2.8em; }
-.stat-num { margin-top: 8px; font-size: 2rem; line-height: 1; color: var(--ink); font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.stat-num { margin-top: 8px; font-family: var(--font); font-size: 2rem; line-height: 1; color: var(--ink); font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: proportional-nums; }
 .stat.zero:not(:first-child) .stat-num { color: var(--line-strong); }
 
 /* Tabel */
@@ -1351,32 +1351,94 @@ button.input-icon svg { width: 20px; height: 20px; }
     max-height: none;
   }
 
-  /* Navigasi bawah khusus mobile (<= 960px) */
+  /* Navigasi bawah khusus mobile (<= 960px) — bentuk pil membulat mengambang */
   .bottom-nav {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: end;
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 40;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    max-width: 460px;
+    margin: 0 auto;
+    z-index: 80;
     background: var(--surface);
-    border-top: 1px solid var(--line);
-    box-shadow: 0 -4px 16px rgba(20, 38, 27, 0.08);
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    box-shadow: 0 8px 28px rgba(20, 38, 27, 0.14);
+    padding: 6px 10px;
+  }
+  /* Indikator aktif bergeser elastis seperti jeli — hanya melingkupi ikon (bulat di tombol tengah) */
+  .bottom-nav-indicator-track {
+    position: absolute;
+    inset: 6px 10px;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .bottom-nav-indicator {
+    width: 20%;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding-top: 3px;
+    transform: translateX(calc(var(--active-idx, 0) * 100%));
+    transition: transform 460ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    will-change: transform;
+  }
+  .bottom-nav-indicator-pill {
+    width: min(60px, calc(100% - 6px));
+    height: 32px;
+    border-radius: 999px;
+    background: var(--primary-50);
+    border: 1px solid var(--primary-100);
+    transform-origin: center center;
+    transition:
+      width 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      height 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      margin-top 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      border-radius 240ms var(--ms-easing);
+  }
+  .bottom-nav-indicator.is-center-cta .bottom-nav-indicator-pill {
+    width: 52px;
+    height: 52px;
+    margin-top: -18px;
+    border-radius: 50%;
+  }
+  .bottom-nav-indicator-pill.is-jelly {
+    animation: bottomNavJelly 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes bottomNavJelly {
+    0% {
+      transform: scale(1, 1);
+    }
+    28% {
+      transform: scale(1.22, 0.84);
+    }
+    54% {
+      transform: scale(0.92, 1.09);
+    }
+    76% {
+      transform: scale(1.05, 0.97);
+    }
+    100% {
+      transform: scale(1, 1);
+    }
   }
   .bottom-nav-item {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-height: 52px;
+    min-height: 54px;
     padding: 4px 2px;
     border: 0;
     background: none;
-    border-radius: 12px;
+    border-radius: 999px;
     color: var(--muted);
     font-size: .6875rem;
     font-weight: 500;
@@ -1384,6 +1446,7 @@ button.input-icon svg { width: 20px; height: 20px; }
     text-align: center;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+    transition: color 180ms var(--ms-easing);
   }
   .bottom-nav-item:focus-visible {
     outline: 3px solid var(--focus);
@@ -1392,12 +1455,12 @@ button.input-icon svg { width: 20px; height: 20px; }
   .bottom-nav-icon {
     position: relative;
     width: 36px;
-    height: 28px;
+    height: 26px;
     border-radius: 999px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background-color .15s ease, color .15s ease;
+    transition: color .18s ease;
   }
   .bottom-nav-icon svg {
     width: 20px;
@@ -1415,7 +1478,6 @@ button.input-icon svg { width: 20px; height: 20px; }
     font-weight: 600;
   }
   .bottom-nav-item.active .bottom-nav-icon {
-    background: var(--primary-50);
     color: var(--primary);
   }
   .bottom-nav-item.bottom-nav-cta .bottom-nav-icon {
@@ -1464,6 +1526,7 @@ button.input-icon svg { width: 20px; height: 20px; }
     inset: 0;
     background: rgba(20, 38, 27, 0.45);
     z-index: 65;
+    touch-action: none;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -1486,9 +1549,9 @@ button.input-icon svg { width: 20px; height: 20px; }
     margin: 0 auto;
     background: var(--surface);
     border-top: 1px solid var(--line);
-    border-radius: 20px 20px 0 0;
+    border-radius: 22px 22px 0 0;
     box-shadow: 0 -12px 32px rgba(20, 38, 27, 0.16);
-    padding: 10px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 18px calc(var(--bottom-nav-total) + 20px);
     transform: translateY(100%);
     opacity: 0;
     visibility: hidden;
@@ -1502,12 +1565,25 @@ button.input-icon svg { width: 20px; height: 20px; }
     pointer-events: auto;
     transition: transform 240ms var(--ms-easing), opacity 200ms var(--ms-easing), visibility 0s linear 0s;
   }
+  .chat-sheet.is-dragging {
+    transition: none;
+  }
+  .chat-sheet-drag-zone {
+    padding: 8px 0 14px;
+    margin: -8px 0 0;
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+  }
+  .chat-sheet-drag-zone:active {
+    cursor: grabbing;
+  }
   .chat-sheet-handle {
-    width: 40px;
+    width: 44px;
     height: 4px;
     border-radius: 999px;
     background: var(--line-strong);
-    margin: 0 auto 12px;
+    margin: 0 auto;
   }
   .chat-sheet-head {
     display: flex;

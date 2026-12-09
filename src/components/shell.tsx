@@ -20,6 +20,9 @@ import { useUnreadSummary } from "@/lib/use-unread-summary";
 
 type Role = "user" | "admin";
 
+// Simpan indeks tab terakhir lintas navigasi agar indikator bottom-nav tetap bergeser halus antar halaman
+const lastBottomNavIndex: Record<Role, number> = { user: 0, admin: 0 };
+
 const NAV = {
   user: [
     { href: "/user", label: "Dashboard", icon: LayoutGrid, exact: true },
@@ -44,6 +47,9 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const [chatSheetOpen, setChatSheetOpen] = useState(false);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const [sheetDragging, setSheetDragging] = useState(false);
+  const dragStartYRef = useRef<number | null>(null);
   const [superappNavReady, setSuperappNavReady] = useState(false);
   const [savedAliasNotice, setSavedAliasNotice] = useState<string | null>(null);
   // Badge sidebar memakai sumber yang sama dengan lonceng: laporan unik + pengguna unik.
@@ -60,15 +66,57 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   useEffect(() => {
     setOpen(false);
     setChatSheetOpen(false);
+    setSheetDragY(0);
+    setSheetDragging(false);
+    dragStartYRef.current = null;
   }, [pathname]);
   useEffect(() => {
     if (!chatSheetOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setChatSheetOpen(false);
     };
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overscrollBehavior = "none";
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overscrollBehavior = prevBodyOverscroll;
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [chatSheetOpen]);
+
+  const handleSheetDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!chatSheetOpen) return;
+    dragStartYRef.current = e.clientY;
+    setSheetDragging(true);
+    setSheetDragY(0);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleSheetDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null) return;
+    const deltaY = Math.max(0, e.clientY - dragStartYRef.current);
+    setSheetDragY(deltaY);
+  };
+
+  const handleSheetDragEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null) return;
+    const deltaY = Math.max(0, e.clientY - dragStartYRef.current);
+    dragStartYRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setSheetDragging(false);
+    setSheetDragY(0);
+    if (deltaY >= 64) {
+      setChatSheetOpen(false);
+    }
+  };
   useEffect(() => {
     const close = (e: MouseEvent) => menuRef.current && !menuRef.current.contains(e.target as Node) && setMenu(false);
     document.addEventListener("mousedown", close);
@@ -100,6 +148,49 @@ export function AppShell({ role, children }: { role: Role; children: React.React
       pathname.startsWith("/user/chat/") ||
       pathname === "/user/ai" ||
       pathname.startsWith("/user/ai/"));
+
+  const activeNavIndex = admin
+    ? isActive({ href: "/admin/reports" })
+      ? 1
+      : isActive({ href: "/admin/chat" })
+        ? 2
+        : isActive({ href: "/admin/documents" })
+          ? 3
+          : isActive({ href: "/admin/audit" })
+            ? 4
+            : 0
+    : isUserChatActive
+      ? 3
+      : isActive({ href: "/user/reports" })
+        ? 1
+        : isActive({ href: "/user/new-report" })
+          ? 2
+          : isActive({ href: "/user/profile" })
+            ? 4
+            : 0;
+
+  const [indicatorIndex, setIndicatorIndex] = useState<number>(() => lastBottomNavIndex[role]);
+  const [jellyPulse, setJellyPulse] = useState(0);
+
+  useEffect(() => {
+    const prev = lastBottomNavIndex[role];
+    if (prev !== activeNavIndex) {
+      let frame2 = 0;
+      const frame1 = requestAnimationFrame(() => {
+        frame2 = requestAnimationFrame(() => {
+          setIndicatorIndex(activeNavIndex);
+          setJellyPulse((n) => n + 1);
+          lastBottomNavIndex[role] = activeNavIndex;
+        });
+      });
+      return () => {
+        cancelAnimationFrame(frame1);
+        if (frame2) cancelAnimationFrame(frame2);
+      };
+    }
+    setIndicatorIndex(activeNavIndex);
+    lastBottomNavIndex[role] = activeNavIndex;
+  }, [activeNavIndex, role]);
 
   const formatBadge = (count: number) => (count > 99 ? "99+" : String(count));
 
@@ -206,6 +297,14 @@ export function AppShell({ role, children }: { role: Role; children: React.React
 
       {/* Navigasi bawah khusus tampilan mobile (<= 960px); desktop tetap memakai sidebar */}
       <nav className="bottom-nav" aria-label="Navigasi utama mobile">
+        <div className="bottom-nav-indicator-track" aria-hidden="true">
+          <div
+            className={`bottom-nav-indicator ${!admin && indicatorIndex === 2 ? "is-center-cta" : ""}`}
+            style={{ "--active-idx": indicatorIndex } as React.CSSProperties}
+          >
+            <div key={jellyPulse} className={`bottom-nav-indicator-pill ${jellyPulse > 0 ? "is-jelly" : ""}`} />
+          </div>
+        </div>
         {admin ? (
           <>
             <Link href="/admin" className={`bottom-nav-item ${isActive({ href: "/admin", exact: true }) ? "active" : ""}`} aria-current={isActive({ href: "/admin", exact: true }) ? "page" : undefined}>
@@ -237,24 +336,24 @@ export function AppShell({ role, children }: { role: Role; children: React.React
           </>
         ) : (
           <>
-            <Link href="/user" className={`bottom-nav-item ${isActive({ href: "/user", exact: true }) ? "active" : ""}`} aria-current={isActive({ href: "/user", exact: true }) ? "page" : undefined}>
+            <Link href="/user" className={`bottom-nav-item ${activeNavIndex === 0 ? "active" : ""}`} aria-current={activeNavIndex === 0 ? "page" : undefined}>
               <span className="bottom-nav-icon"><LayoutGrid aria-hidden /></span>
               <span className="bottom-nav-label">Beranda</span>
             </Link>
-            <Link href="/user/reports" className={`bottom-nav-item ${isActive({ href: "/user/reports" }) ? "active" : ""}`} aria-current={isActive({ href: "/user/reports" }) ? "page" : undefined}>
+            <Link href="/user/reports" className={`bottom-nav-item ${activeNavIndex === 1 ? "active" : ""}`} aria-current={activeNavIndex === 1 ? "page" : undefined}>
               <span className="bottom-nav-icon">
                 <Copy aria-hidden />
                 {unread.reports > 0 && <span className="bottom-nav-badge" aria-label={`${unread.reports} laporan dengan pembaruan belum dibaca`}>{formatBadge(unread.reports)}</span>}
               </span>
               <span className="bottom-nav-label">Riwayat</span>
             </Link>
-            <Link href="/user/new-report" className={`bottom-nav-item bottom-nav-cta ${isActive({ href: "/user/new-report" }) ? "active" : ""}`} aria-current={isActive({ href: "/user/new-report" }) ? "page" : undefined}>
+            <Link href="/user/new-report" className={`bottom-nav-item bottom-nav-cta ${activeNavIndex === 2 ? "active" : ""}`} aria-current={activeNavIndex === 2 ? "page" : undefined}>
               <span className="bottom-nav-icon"><FilePlus2 aria-hidden /></span>
               <span className="bottom-nav-label">Lapor</span>
             </Link>
             <button
               type="button"
-              className={`bottom-nav-item ${isUserChatActive ? "active" : ""}`}
+              className={`bottom-nav-item ${activeNavIndex === 3 ? "active" : ""}`}
               onClick={() => setChatSheetOpen((prev) => !prev)}
               aria-label="Mulai chat dengan Admin atau SISKA AI"
               aria-expanded={chatSheetOpen}
@@ -266,7 +365,7 @@ export function AppShell({ role, children }: { role: Role; children: React.React
               </span>
               <span className="bottom-nav-label">Chat</span>
             </button>
-            <Link href="/user/profile" className={`bottom-nav-item ${isActive({ href: "/user/profile" }) ? "active" : ""}`} aria-current={isActive({ href: "/user/profile" }) ? "page" : undefined}>
+            <Link href="/user/profile" className={`bottom-nav-item ${activeNavIndex === 4 ? "active" : ""}`} aria-current={activeNavIndex === 4 ? "page" : undefined}>
               <span className="bottom-nav-icon"><UserRound aria-hidden /></span>
               <span className="bottom-nav-label">Profil</span>
             </Link>
@@ -283,13 +382,23 @@ export function AppShell({ role, children }: { role: Role; children: React.React
           />
           <div
             id="mobile-chat-sheet"
-            className={`chat-sheet ${chatSheetOpen ? "open" : ""}`}
+            className={`chat-sheet ${chatSheetOpen ? "open" : ""} ${sheetDragging ? "is-dragging" : ""}`}
+            style={sheetDragging && sheetDragY > 0 ? { transform: `translateY(${sheetDragY}px)` } : undefined}
             role="dialog"
             aria-modal={chatSheetOpen}
             aria-hidden={!chatSheetOpen}
             aria-labelledby="mobile-chat-sheet-title"
           >
-            <div className="chat-sheet-handle" aria-hidden="true" />
+            <div
+              className="chat-sheet-drag-zone"
+              onPointerDown={handleSheetDragStart}
+              onPointerMove={handleSheetDragMove}
+              onPointerUp={handleSheetDragEnd}
+              onPointerCancel={handleSheetDragEnd}
+              aria-hidden="true"
+            >
+              <div className="chat-sheet-handle" />
+            </div>
             <div className="chat-sheet-head">
               <div>
                 <h2 id="mobile-chat-sheet-title">Mulai Chat</h2>
