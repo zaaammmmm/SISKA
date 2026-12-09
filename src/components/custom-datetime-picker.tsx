@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { CustomSelect } from "@/components/custom-select";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
+
+const ITEM_HEIGHT = 40;
 
 const MONTHS_ID = [
   "Januari",
@@ -34,7 +35,7 @@ const MONTHS_SHORT_ID = [
   "Des",
 ] as const;
 
-const WEEKDAYS_ID = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"] as const;
+const WEEKDAYS_SHORT_ID = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"] as const;
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => {
   const v = String(i).padStart(2, "0");
@@ -48,6 +49,16 @@ const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, i) => {
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
+}
+
+function dateKey(year: number, month: number, day: number): string {
+  return `${year}-${pad2(month + 1)}-${pad2(day)}`;
+}
+
+function parseDateKey(key: string): { year: number; month: number; day: number } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]) - 1, day: Number(m[3]) };
 }
 
 function parseDateTimeLocal(value: string): {
@@ -78,6 +89,136 @@ function formatDisplay(value: string): string {
   return `${parsed.day} ${MONTHS_SHORT_ID[parsed.month]} ${parsed.year}, ${pad2(parsed.hour)}.${pad2(parsed.minute)}`;
 }
 
+interface WheelOption {
+  value: string;
+  label: string;
+}
+
+interface WheelColumnProps {
+  options: readonly WheelOption[];
+  value: string;
+  onChange: (value: string) => void;
+  onActiveClick?: () => void;
+  ariaLabel: string;
+  align?: "left" | "center" | "right";
+  showActiveCaret?: boolean;
+}
+
+function WheelColumn({
+  options,
+  value,
+  onChange,
+  onActiveClick,
+  ariaLabel,
+  align = "center",
+  showActiveCaret = false,
+}: WheelColumnProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastCommittedRef = useRef<string | null>(null);
+  const isAnimatingClickRef = useRef(false);
+
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
+
+  // Sinkronkan posisi scroll hanya saat mount atau saat nilai berubah dari luar (bukan dari scroll kolom ini sendiri)
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    if (lastCommittedRef.current === value) {
+      return;
+    }
+    const targetTop = selectedIndex * ITEM_HEIGHT;
+    lastCommittedRef.current = value;
+    el.scrollTop = targetTop;
+  }, [selectedIndex, value, options.length]);
+
+  useEffect(() => {
+    return () => {
+      if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    };
+  }, []);
+
+  const commitFromScroll = useCallback(() => {
+    const el = listRef.current;
+    if (!el || !options.length || isAnimatingClickRef.current) return;
+    const idx = Math.min(
+      options.length - 1,
+      Math.max(0, Math.round(el.scrollTop / ITEM_HEIGHT)),
+    );
+    const next = options[idx];
+    if (next && next.value !== value) {
+      lastCommittedRef.current = next.value;
+      onChange(next.value);
+    }
+  }, [onChange, options, value]);
+
+  const handleScroll = useCallback(() => {
+    if (isAnimatingClickRef.current) return;
+    if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = setTimeout(commitFromScroll, 120);
+  }, [commitFromScroll]);
+
+  const handleItemClick = (opt: WheelOption, idx: number) => {
+    if (opt.value === value) {
+      onActiveClick?.();
+      return;
+    }
+    const el = listRef.current;
+    lastCommittedRef.current = opt.value;
+    onChange(opt.value);
+    if (el) {
+      isAnimatingClickRef.current = true;
+      el.scrollTo({ top: idx * ITEM_HEIGHT, behavior: "smooth" });
+      if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = setTimeout(() => {
+        isAnimatingClickRef.current = false;
+      }, 320);
+    }
+  };
+
+  return (
+    <div
+      ref={listRef}
+      className={`cdt-wheel-col align-${align}`}
+      role="listbox"
+      aria-label={ariaLabel}
+      onScroll={handleScroll}
+    >
+      <div className="cdt-wheel-spacer" aria-hidden="true" />
+      {options.map((opt, idx) => {
+        const active = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            role="option"
+            aria-selected={active}
+            className={`cdt-wheel-item ${active ? "is-active" : ""} ${active && onActiveClick ? "is-clickable" : ""}`}
+            onClick={() => handleItemClick(opt, idx)}
+          >
+            <span>{opt.label}</span>
+            {active && showActiveCaret && (
+              <ChevronDown className="cdt-active-caret" size={14} aria-hidden="true" />
+            )}
+          </button>
+        );
+      })}
+      <div className="cdt-wheel-spacer" aria-hidden="true" />
+    </div>
+  );
+}
+
+interface DraftDateTime {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+}
+
 export interface CustomDateTimePickerProps {
   id?: string;
   value: string;
@@ -101,23 +242,23 @@ export function CustomDateTimePicker({
   const parsed = useMemo(() => parseDateTimeLocal(value), [value]);
 
   const [open, setOpen] = useState(false);
-  const [viewYear, setViewYear] = useState(() => parsed?.year ?? now.getFullYear());
-  const [viewMonth, setViewMonth] = useState(() => parsed?.month ?? now.getMonth());
+  const [mode, setMode] = useState<"main" | "detail">("main");
+  const [draft, setDraft] = useState<DraftDateTime>(() => ({
+    year: parsed?.year ?? now.getFullYear(),
+    month: parsed?.month ?? now.getMonth(),
+    day: parsed?.day ?? now.getDate(),
+    hour: parsed?.hour ?? now.getHours(),
+    minute: parsed?.minute ?? now.getMinutes(),
+  }));
+  const draftRef = useRef<DraftDateTime>(draft);
+  draftRef.current = draft;
 
-  const yearOptions = useMemo(() => {
-    const currentYear = now.getFullYear();
-    const minYear = Math.min(currentYear - 15, parsed?.year ?? currentYear);
-    const maxYear = Math.max(currentYear + 1, parsed?.year ?? currentYear);
-    const list: Array<{ value: string; label: string }> = [];
-    for (let y = maxYear; y >= minYear; y -= 1) {
-      list.push({ value: String(y), label: String(y) });
-    }
-    return list;
-  }, [now, parsed?.year]);
-
-  const monthOptions = useMemo(
-    () => MONTHS_ID.map((label, idx) => ({ value: String(idx), label })),
-    [],
+  const [anchorKey, setAnchorKey] = useState(() =>
+    dateKey(
+      parsed?.year ?? now.getFullYear(),
+      parsed?.month ?? now.getMonth(),
+      parsed?.day ?? now.getDate(),
+    ),
   );
 
   useEffect(() => {
@@ -131,7 +272,11 @@ export function CustomDateTimePicker({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setOpen(false);
+        if (mode === "detail") {
+          setMode("main");
+        } else {
+          setOpen(false);
+        }
       }
     };
 
@@ -141,52 +286,119 @@ export function CustomDateTimePicker({
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open]);
+  }, [open, mode]);
 
   const openPicker = () => {
     if (disabled) return;
-    if (parsed) {
-      setViewYear(parsed.year);
-      setViewMonth(parsed.month);
-    } else {
-      const today = new Date();
-      setViewYear(today.getFullYear());
-      setViewMonth(today.getMonth());
-    }
+    const base: DraftDateTime = parsed ?? {
+      year: new Date().getFullYear(),
+      month: new Date().getMonth(),
+      day: new Date().getDate(),
+      hour: new Date().getHours(),
+      minute: new Date().getMinutes(),
+    };
+    draftRef.current = base;
+    setDraft(base);
+    setAnchorKey(dateKey(base.year, base.month, base.day));
+    setMode("main");
     setOpen(true);
   };
 
-  const shiftMonth = (delta: number) => {
-    const next = new Date(viewYear, viewMonth + delta, 1);
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth());
-  };
+  const updateDraft = useCallback(
+    (updater: (prev: DraftDateTime) => DraftDateTime) => {
+      const next = updater(draftRef.current);
+      draftRef.current = next;
+      setDraft(next);
+      onChange(formatDateTimeLocal(next.year, next.month, next.day, next.hour, next.minute));
+    },
+    [onChange],
+  );
 
-  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  const firstWeekday = new Date(viewYear, viewMonth, 1).getDay();
+  const todayKey = dateKey(now.getFullYear(), now.getMonth(), now.getDate());
+  const currentYear = now.getFullYear();
 
-  const cells: Array<number | null> = [];
-  for (let i = 0; i < firstWeekday; i += 1) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d += 1) cells.push(d);
+  const mainDateOptions = useMemo<WheelOption[]>(() => {
+    const anchor = parseDateKey(anchorKey) ?? {
+      year: currentYear,
+      month: now.getMonth(),
+      day: now.getDate(),
+    };
+    const baseDate = new Date(anchor.year, anchor.month, anchor.day);
+    const list: WheelOption[] = [];
+    for (let offset = -30; offset <= 30; offset += 1) {
+      const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + offset);
+      const y = d.getFullYear();
+      const m = d.getMonth();
+      const day = d.getDate();
+      const k = dateKey(y, m, day);
+      let label: string;
+      if (k === todayKey) {
+        label = "Hari ini";
+      } else if (y !== currentYear) {
+        label = `${day} ${MONTHS_SHORT_ID[m]} ${y}`;
+      } else {
+        label = `${WEEKDAYS_SHORT_ID[d.getDay()]}, ${day} ${MONTHS_SHORT_ID[m]}`;
+      }
+      list.push({ value: k, label });
+    }
+    return list;
+  }, [anchorKey, currentYear, now, todayKey]);
 
-  const activeHour = parsed ? parsed.hour : now.getHours();
-  const activeMinute = parsed ? parsed.minute : now.getMinutes();
+  const daysInDraftMonth = new Date(draft.year, draft.month + 1, 0).getDate();
 
-  const selectDay = (day: number) => {
-    onChange(formatDateTimeLocal(viewYear, viewMonth, day, activeHour, activeMinute));
-  };
+  const dayOptions = useMemo<WheelOption[]>(
+    () =>
+      Array.from({ length: daysInDraftMonth }, (_, i) => {
+        const d = i + 1;
+        return { value: String(d), label: pad2(d) };
+      }),
+    [daysInDraftMonth],
+  );
 
-  const updateTime = (hour: number, minute: number) => {
-    const baseYear = parsed?.year ?? viewYear;
-    const baseMonth = parsed?.month ?? viewMonth;
-    const baseDay = parsed?.day ?? Math.min(now.getDate(), new Date(baseYear, baseMonth + 1, 0).getDate());
-    onChange(formatDateTimeLocal(baseYear, baseMonth, baseDay, hour, minute));
-  };
+  const monthOptions = useMemo<WheelOption[]>(
+    () => MONTHS_ID.map((label, idx) => ({ value: String(idx), label })),
+    [],
+  );
 
+  const yearOptions = useMemo<WheelOption[]>(() => {
+    const minYear = Math.min(currentYear - 25, draft.year);
+    const maxYear = Math.max(currentYear + 1, draft.year);
+    const list: WheelOption[] = [];
+    for (let y = maxYear; y >= minYear; y -= 1) {
+      list.push({ value: String(y), label: String(y) });
+    }
+    return list;
+  }, [currentYear, draft.year]);
+
+  const activeDateKey = dateKey(draft.year, draft.month, draft.day);
   const displayValue = formatDisplay(value);
-  const todayY = now.getFullYear();
-  const todayM = now.getMonth();
-  const todayD = now.getDate();
+
+  const handleMainDateChange = useCallback(
+    (key: string) => {
+      const d = parseDateKey(key);
+      if (!d) return;
+      updateDraft((prev) => ({ ...prev, year: d.year, month: d.month, day: d.day }));
+    },
+    [updateDraft],
+  );
+
+  const handleDetailChange = useCallback(
+    (partial: { year?: number; month?: number; day?: number }) => {
+      updateDraft((prev) => {
+        const nextYear = partial.year ?? prev.year;
+        const nextMonth = partial.month ?? prev.month;
+        const maxDay = new Date(nextYear, nextMonth + 1, 0).getDate();
+        const nextDay = Math.min(partial.day ?? prev.day, maxDay);
+        return { ...prev, year: nextYear, month: nextMonth, day: nextDay };
+      });
+    },
+    [updateDraft],
+  );
+
+  const returnToMainMode = () => {
+    setAnchorKey(dateKey(draftRef.current.year, draftRef.current.month, draftRef.current.day));
+    setMode("main");
+  };
 
   return (
     <div ref={rootRef} className={`cs-wrap ${open ? "open" : ""}`}>
@@ -205,109 +417,122 @@ export function CustomDateTimePicker({
 
       {open && (
         <div className="cs-menu cdt-menu" role="dialog" aria-label="Pilih tanggal dan waktu">
-          <div className="cdt-head">
-            <button
-              type="button"
-              className="cdt-nav-btn"
-              onClick={() => shiftMonth(-1)}
-              aria-label="Bulan sebelumnya"
-            >
-              <ChevronLeft size={16} aria-hidden="true" />
-            </button>
-            <div className="cdt-month-year">
-              <CustomSelect
-                className="cs-compact"
-                value={String(viewMonth)}
-                onChange={(v) => setViewMonth(Number(v))}
-                options={monthOptions}
-                ariaLabel="Pilih bulan"
-              />
-              <CustomSelect
-                className="cs-compact cdt-year-select"
-                value={String(viewYear)}
-                onChange={(v) => setViewYear(Number(v))}
-                options={yearOptions}
-                ariaLabel="Pilih tahun"
-              />
-            </div>
-            <button
-              type="button"
-              className="cdt-nav-btn"
-              onClick={() => shiftMonth(1)}
-              aria-label="Bulan berikutnya"
-            >
-              <ChevronRight size={16} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="cdt-weekdays" aria-hidden="true">
-            {WEEKDAYS_ID.map((w) => (
-              <span key={w}>{w}</span>
-            ))}
-          </div>
-
-          <div className="cdt-grid" role="grid" aria-label={`${MONTHS_ID[viewMonth]} ${viewYear}`}>
-            {cells.map((day, idx) => {
-              if (day === null) {
-                return <span key={`empty-${idx}`} className="cdt-day-empty" aria-hidden="true" />;
-              }
-              const isSelected =
-                parsed?.year === viewYear && parsed?.month === viewMonth && parsed?.day === day;
-              const isToday = todayY === viewYear && todayM === viewMonth && todayD === day;
-              return (
+          {mode === "main" ? (
+            <>
+              <div className="cdt-wheel-head">
+                <span>Tanggal</span>
+                <span>Jam</span>
+                <span>Menit</span>
+              </div>
+              <div className="cdt-wheel-stage cdt-wheel-main">
+                <div className="cdt-wheel-highlight" aria-hidden="true" />
+                <WheelColumn
+                  options={mainDateOptions}
+                  value={activeDateKey}
+                  onChange={handleMainDateChange}
+                  onActiveClick={() => setMode("detail")}
+                  ariaLabel="Pilih tanggal (ketuk tanggal aktif untuk pilih bulan dan tahun)"
+                  align="left"
+                  showActiveCaret
+                />
+                <WheelColumn
+                  options={HOUR_OPTIONS}
+                  value={pad2(draft.hour)}
+                  onChange={(h) => updateDraft((prev) => ({ ...prev, hour: Number(h) }))}
+                  ariaLabel="Pilih jam"
+                />
+                <WheelColumn
+                  options={MINUTE_OPTIONS}
+                  value={pad2(draft.minute)}
+                  onChange={(m) => updateDraft((prev) => ({ ...prev, minute: Number(m) }))}
+                  ariaLabel="Pilih menit"
+                />
+              </div>
+              <p className="cdt-wheel-hint">
+                Ketuk tanggal yang terpilih di tengah untuk memilih bulan &amp; tahun lain.
+              </p>
+              <div className="cdt-foot">
                 <button
-                  key={day}
                   type="button"
-                  className={`cdt-day ${isSelected ? "is-selected" : ""} ${isToday ? "is-today" : ""}`}
-                  aria-pressed={isSelected}
-                  onClick={() => selectDay(day)}
+                  className="cdt-clear-btn"
+                  onClick={() => {
+                    onChange("");
+                    setOpen(false);
+                  }}
                 >
-                  {day}
+                  Kosongkan
                 </button>
-              );
-            })}
-          </div>
-
-          <div className="cdt-time-row">
-            <span className="cdt-time-label">Waktu</span>
-            <div className="cdt-time-selects">
-              <CustomSelect
-                className="cs-compact cdt-time-select"
-                value={pad2(activeHour)}
-                onChange={(v) => updateTime(Number(v), activeMinute)}
-                options={HOUR_OPTIONS}
-                ariaLabel="Pilih jam"
-              />
-              <span className="cdt-time-sep" aria-hidden="true">:</span>
-              <CustomSelect
-                className="cs-compact cdt-time-select"
-                value={pad2(activeMinute)}
-                onChange={(v) => updateTime(activeHour, Number(v))}
-                options={MINUTE_OPTIONS}
-                ariaLabel="Pilih menit"
-              />
-            </div>
-          </div>
-
-          <div className="cdt-foot">
-            <button
-              type="button"
-              className="cdt-clear-btn"
-              onClick={() => {
-                onChange("");
-                setOpen(false);
-              }}
-            >
-              Kosongkan
-            </button>
-            <button
-              type="button"
-              className="cdt-done-btn"
-              onClick={() => setOpen(false)}
-            >
-              Selesai
-            </button>
-          </div>
+                <button
+                  type="button"
+                  className="cdt-done-btn"
+                  onClick={() => {
+                    if (!value) updateDraft((prev) => prev);
+                    setOpen(false);
+                  }}
+                >
+                  Selesai
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="cdt-detail-bar">
+                <button
+                  type="button"
+                  className="cdt-back-btn"
+                  onClick={returnToMainMode}
+                >
+                  <ArrowLeft size={15} aria-hidden="true" />
+                  <span>Kembali ke waktu</span>
+                </button>
+              </div>
+              <div className="cdt-wheel-head cdt-wheel-head-detail">
+                <span>Tgl</span>
+                <span>Bulan</span>
+                <span>Tahun</span>
+              </div>
+              <div className="cdt-wheel-stage cdt-wheel-detail">
+                <div className="cdt-wheel-highlight" aria-hidden="true" />
+                <WheelColumn
+                  options={dayOptions}
+                  value={String(draft.day)}
+                  onChange={(d) => handleDetailChange({ day: Number(d) })}
+                  ariaLabel="Pilih tanggal"
+                />
+                <WheelColumn
+                  options={monthOptions}
+                  value={String(draft.month)}
+                  onChange={(m) => handleDetailChange({ month: Number(m) })}
+                  ariaLabel="Pilih bulan"
+                />
+                <WheelColumn
+                  options={yearOptions}
+                  value={String(draft.year)}
+                  onChange={(y) => handleDetailChange({ year: Number(y) })}
+                  ariaLabel="Pilih tahun"
+                />
+              </div>
+              <div className="cdt-foot">
+                <button
+                  type="button"
+                  className="cdt-clear-btn"
+                  onClick={() => {
+                    onChange("");
+                    setOpen(false);
+                  }}
+                >
+                  Kosongkan
+                </button>
+                <button
+                  type="button"
+                  className="cdt-done-btn"
+                  onClick={returnToMainMode}
+                >
+                  Atur waktu
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

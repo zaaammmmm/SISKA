@@ -680,144 +680,162 @@ body:has(.shell[data-superapp-nav="true"]) .skip-link:focus { top: 76px; }
   overflow-wrap: anywhere;
 }
 
-/* Varian ringkas untuk pemilih bulan, tahun, jam, menit */
-.cs-compact .cs-trigger {
-  min-height: 38px;
-  padding: 6px 10px;
-  font-size: .875rem;
-  border-color: var(--line-strong);
-  gap: 6px;
-}
-.cs-compact .cs-menu {
-  z-index: 55;
-  top: calc(100% + 6px);
-}
-.cs-compact .cs-list {
-  max-height: 200px;
-}
-.cs-compact .cs-option {
-  min-height: 36px;
-  padding: 7px 10px;
-  font-size: .875rem;
-}
-
-/* ---------- Custom DateTime Picker (seragam dengan CustomSelect) ---------- */
+/* ---------- Custom DateTime Wheel Picker (seragam tema SISKA) ---------- */
 .cdt-menu {
   padding: 12px;
-  min-width: 304px;
+  min-width: 300px;
 }
-.cdt-head {
+.cdt-detail-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
-.cdt-nav-btn {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--r-ctl);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--ink);
+.cdt-back-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color var(--ms-duration-fast) var(--ms-easing), border-color var(--ms-duration-fast) var(--ms-easing), color var(--ms-duration-fast) var(--ms-easing);
-}
-.cdt-nav-btn:hover {
-  background: var(--bg);
-  border-color: var(--line-strong);
-  color: var(--primary);
-}
-.cdt-month-year {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 6px;
+  min-height: 32px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--r-ctl);
+  border: 0;
+  background: transparent;
+  color: var(--primary-700);
+  font-family: var(--font);
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--ms-duration-fast) var(--ms-easing);
 }
-.cdt-weekdays {
+.cdt-back-btn:hover {
+  background: var(--primary-50);
+}
+.cdt-wheel-head {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
-  margin-bottom: 4px;
-  text-align: center;
+  grid-template-columns: minmax(0, 1.85fr) minmax(0, 0.7fr) minmax(0, 0.7fr);
+  gap: 4px;
+  padding: 0 8px 6px;
   font-size: .75rem;
   font-weight: 600;
   color: var(--muted);
+  text-align: center;
 }
-.cdt-weekdays span {
-  padding: 4px 0;
+.cdt-wheel-head > span:first-child {
+  text-align: left;
+  padding-left: 8px;
 }
-.cdt-grid {
+.cdt-wheel-head-detail {
+  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.55fr) minmax(0, 1fr);
+}
+.cdt-wheel-head-detail > span:first-child {
+  text-align: center;
+  padding-left: 0;
+}
+.cdt-wheel-stage {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
+  gap: 4px;
+  height: 200px;
+  padding: 0 4px;
+  overflow: hidden;
 }
-.cdt-day-empty {
-  height: 36px;
+.cdt-wheel-main {
+  grid-template-columns: minmax(0, 1.85fr) minmax(0, 0.7fr) minmax(0, 0.7fr);
 }
-.cdt-day {
-  height: 36px;
+.cdt-wheel-detail {
+  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.55fr) minmax(0, 1fr);
+}
+.cdt-wheel-highlight {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 80px;
+  height: 40px;
   border-radius: var(--r-ctl);
-  border: 1px solid transparent;
+  background: var(--primary-50);
+  border: 1px solid var(--primary-100);
+  pointer-events: none;
+  z-index: 0;
+}
+.cdt-wheel-col {
+  position: relative;
+  z-index: 1;
+  height: 200px;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  padding: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.35) 20%,
+    #000 38%,
+    #000 62%,
+    rgba(0, 0, 0, 0.35) 80%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.35) 20%,
+    #000 38%,
+    #000 62%,
+    rgba(0, 0, 0, 0.35) 80%,
+    transparent 100%
+  );
+}
+.cdt-wheel-spacer {
+  height: 80px;
+  flex-shrink: 0;
+}
+.cdt-wheel-col::-webkit-scrollbar {
+  display: none;
+}
+.cdt-wheel-item {
+  width: 100%;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
   background: transparent;
-  color: var(--ink);
-  font-family: var(--font);
-  font-size: .875rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  display: inline-flex;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  display: flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
+  font-family: var(--font);
+  font-size: .9375rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--ms-duration-fast) var(--ms-easing), border-color var(--ms-duration-fast) var(--ms-easing), color var(--ms-duration-fast) var(--ms-easing);
+  transition: color var(--ms-duration-fast) var(--ms-easing);
 }
-.cdt-day:hover {
-  background: var(--bg);
-  border-color: var(--line-strong);
+.cdt-wheel-col.align-left .cdt-wheel-item {
+  justify-content: flex-start;
+  padding-left: 12px;
 }
-.cdt-day.is-today:not(.is-selected) {
-  border-color: var(--primary-100);
-  color: var(--primary-700);
-  font-weight: 600;
-}
-.cdt-day.is-selected {
-  background: var(--primary-50);
-  border-color: var(--primary);
-  color: var(--primary-700);
-  font-weight: 600;
-}
-.cdt-time-row {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.cdt-time-label {
-  font-size: .875rem;
-  font-weight: 600;
+.cdt-wheel-item:hover {
   color: var(--ink);
 }
-.cdt-time-selects {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.cdt-time-select {
-  width: 74px;
-}
-.cdt-time-sep {
-  color: var(--muted);
+.cdt-wheel-item.is-active {
+  color: var(--primary-700);
   font-weight: 600;
 }
+.cdt-active-caret {
+  flex: none;
+  color: var(--primary);
+}
+.cdt-wheel-hint {
+  margin: 8px 4px 0;
+  font-size: .75rem;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
+}
 .cdt-foot {
-  margin-top: 12px;
+  margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
   display: flex;
