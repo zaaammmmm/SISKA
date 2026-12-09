@@ -630,19 +630,11 @@ body:has(.shell[data-superapp-nav="true"]) .skip-link:focus { top: 76px; }
   gap: 2px;
   max-height: 268px;
   overflow-y: auto;
-  padding-right: 2px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 .cs-list::-webkit-scrollbar {
-  width: 6px;
-}
-.cs-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-.cs-list::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 999px;
+  display: none;
 }
 .cs-option {
   width: 100%;
@@ -686,6 +678,186 @@ body:has(.shell[data-superapp-nav="true"]) .skip-link:focus { top: 76px; }
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Varian ringkas untuk pemilih bulan, tahun, jam, menit */
+.cs-compact .cs-trigger {
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: .875rem;
+  border-color: var(--line-strong);
+  gap: 6px;
+}
+.cs-compact .cs-menu {
+  z-index: 55;
+  top: calc(100% + 6px);
+}
+.cs-compact .cs-list {
+  max-height: 200px;
+}
+.cs-compact .cs-option {
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: .875rem;
+}
+
+/* ---------- Custom DateTime Picker (seragam dengan CustomSelect) ---------- */
+.cdt-menu {
+  padding: 12px;
+  min-width: 304px;
+}
+.cdt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.cdt-nav-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--ms-duration-fast) var(--ms-easing), border-color var(--ms-duration-fast) var(--ms-easing), color var(--ms-duration-fast) var(--ms-easing);
+}
+.cdt-nav-btn:hover {
+  background: var(--bg);
+  border-color: var(--line-strong);
+  color: var(--primary);
+}
+.cdt-month-year {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.cdt-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  margin-bottom: 4px;
+  text-align: center;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.cdt-weekdays span {
+  padding: 4px 0;
+}
+.cdt-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+.cdt-day-empty {
+  height: 36px;
+}
+.cdt-day {
+  height: 36px;
+  border-radius: var(--r-ctl);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: .875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--ms-duration-fast) var(--ms-easing), border-color var(--ms-duration-fast) var(--ms-easing), color var(--ms-duration-fast) var(--ms-easing);
+}
+.cdt-day:hover {
+  background: var(--bg);
+  border-color: var(--line-strong);
+}
+.cdt-day.is-today:not(.is-selected) {
+  border-color: var(--primary-100);
+  color: var(--primary-700);
+  font-weight: 600;
+}
+.cdt-day.is-selected {
+  background: var(--primary-50);
+  border-color: var(--primary);
+  color: var(--primary-700);
+  font-weight: 600;
+}
+.cdt-time-row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cdt-time-label {
+  font-size: .875rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cdt-time-selects {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cdt-time-select {
+  width: 74px;
+}
+.cdt-time-sep {
+  color: var(--muted);
+  font-weight: 600;
+}
+.cdt-foot {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cdt-clear-btn,
+.cdt-done-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-ctl);
+  font-family: var(--font);
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--ms-duration-fast) var(--ms-easing), border-color var(--ms-duration-fast) var(--ms-easing), color var(--ms-duration-fast) var(--ms-easing);
+}
+.cdt-clear-btn {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted);
+}
+.cdt-clear-btn:hover {
+  background: var(--bg);
+  color: var(--ink);
+}
+.cdt-done-btn {
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+.cdt-done-btn:hover {
+  background: var(--primary-700);
+  border-color: var(--primary-700);
+}
+@media (max-width: 960px) {
+  .cdt-menu {
+    min-width: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .cs-menu { animation: none; }

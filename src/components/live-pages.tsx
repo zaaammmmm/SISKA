@@ -12,6 +12,7 @@ import { applyUpdatedUserProfile, ensureFirebaseBridgeAuth, useCurrentUser } fro
 import { AppShell } from "@/components/shell";
 import { AiChatPanel } from "@/components/ai-chat";
 import { CustomSelect } from "@/components/custom-select";
+import { CustomDateTimePicker } from "@/components/custom-datetime-picker";
 import {
   SiskaApiClientError, fetchReportsPage, fetchReportsSummary, fetchReportDetail, fetchNotifications,
   submitNewReport, uploadEvidenceMultipart, openConversation, fetchConversationMessages,
@@ -173,7 +174,14 @@ export function LiveNewReportPage() {
                 ]}
               />
             </div>
-            <label className="field"><span className="label">Tanggal dan waktu <em className="opt">boleh dikosongkan</em></span><input type="datetime-local" value={incidentAt} onChange={e=>setIncidentAt(e.target.value)}/></label>
+            <div className="field">
+              <label htmlFor="new-report-incident-at" className="label">Tanggal dan waktu <em className="opt">boleh dikosongkan</em></label>
+              <CustomDateTimePicker
+                id="new-report-incident-at"
+                value={incidentAt}
+                onChange={setIncidentAt}
+              />
+            </div>
             <label className="field full"><span className="label">Lokasi atau media kejadian <em className="opt">boleh dikosongkan</em></span><input maxLength={500} value={location} onChange={e=>setLocation(e.target.value)} placeholder="Tempat, aplikasi, atau akun"/></label>
           </div>
         </section>
