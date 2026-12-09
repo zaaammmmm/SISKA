@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { CustomSelect, type CustomSelectOption } from "@/components/custom-select";
 import type { LucideIcon } from "lucide-react";
 import {
   Check, CheckCircle2, ChevronDown, Eye, EyeOff, File as FileIcon, FileText, ShieldCheck, X, Download,
@@ -77,17 +78,44 @@ export function PasswordField({
 }
 
 export function SelectField({
-  label, className = "", icon: I, children, ...rest
+  label, className = "", icon: _I, children, value, defaultValue, onChange, required, disabled, name,
 }: { label?: string; className?: string; icon?: LucideIcon } & React.SelectHTMLAttributes<HTMLSelectElement>) {
   const id = useId();
-  const Right = I ?? ChevronDown;
+  const options: CustomSelectOption[] = [];
+  React.Children.forEach(children, (child) => {
+    if (!React.isValidElement<{ value?: string | number; disabled?: boolean; children?: React.ReactNode }>(child)) return;
+    if (child.type === "option") {
+      const labelText = typeof child.props.children === "string" || typeof child.props.children === "number"
+        ? String(child.props.children)
+        : "";
+      const optVal = child.props.value !== undefined ? String(child.props.value) : labelText;
+      options.push({ value: optVal, label: labelText, disabled: Boolean(child.props.disabled) });
+    }
+  });
+
+  const currentValue = value !== undefined
+    ? String(value)
+    : defaultValue !== undefined
+      ? String(defaultValue)
+      : (options[0]?.value ?? "");
+
   return (
     <div className={`field ${className}`}>
       {label && <label className="label" htmlFor={id}>{label}</label>}
-      <div className="input-wrap">
-        <select id={id} className="select" {...rest}>{children}</select>
-        <Right className="input-icon" aria-hidden />
-      </div>
+      <CustomSelect
+        id={id}
+        name={name}
+        value={currentValue}
+        options={options}
+        required={required}
+        disabled={disabled}
+        onChange={(nextValue) => {
+          onChange?.({
+            target: { value: nextValue, name: name ?? "" },
+            currentTarget: { value: nextValue, name: name ?? "" },
+          } as React.ChangeEvent<HTMLSelectElement>);
+        }}
+      />
     </div>
   );
 }

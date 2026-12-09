@@ -11,6 +11,7 @@ import { withBasePath } from "@/lib/base-path";
 import { applyUpdatedUserProfile, ensureFirebaseBridgeAuth, useCurrentUser } from "@/lib/use-current-user";
 import { AppShell } from "@/components/shell";
 import { AiChatPanel } from "@/components/ai-chat";
+import { CustomSelect } from "@/components/custom-select";
 import {
   SiskaApiClientError, fetchReportsPage, fetchReportsSummary, fetchReportDetail, fetchNotifications,
   submitNewReport, uploadEvidenceMultipart, openConversation, fetchConversationMessages,
@@ -158,7 +159,20 @@ export function LiveNewReportPage() {
           <h2>Tentang kejadian</h2>
           <p className="help">Perkiraan pun tidak apa-apa.</p>
           <div className="form-grid">
-            <label className="field"><span className="label">Kategori <em className="req">wajib</em></span><select required value={category} onChange={e=>setCategory(e.target.value)}><option value="">Pilih kategori</option>{["Pelecehan seksual","Kekerasan seksual","Kekerasan berbasis gender","Perundungan","Lainnya"].map(x=><option key={x}>{x}</option>)}</select></label>
+            <div className="field">
+              <label htmlFor="new-report-category" className="label">Kategori <em className="req">wajib</em></label>
+              <CustomSelect
+                id="new-report-category"
+                required
+                value={category}
+                onChange={setCategory}
+                placeholder="Pilih kategori"
+                options={[
+                  { value: "", label: "Pilih kategori" },
+                  ...["Pelecehan seksual", "Kekerasan seksual", "Kekerasan berbasis gender", "Perundungan", "Lainnya"].map((x) => ({ value: x, label: x })),
+                ]}
+              />
+            </div>
             <label className="field"><span className="label">Tanggal dan waktu <em className="opt">boleh dikosongkan</em></span><input type="datetime-local" value={incidentAt} onChange={e=>setIncidentAt(e.target.value)}/></label>
             <label className="field full"><span className="label">Lokasi atau media kejadian <em className="opt">boleh dikosongkan</em></span><input maxLength={500} value={location} onChange={e=>setLocation(e.target.value)} placeholder="Tempat, aplikasi, atau akun"/></label>
           </div>
@@ -239,7 +253,18 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
       <Head title={admin?"Kelola laporan":"Riwayat laporan"} subtitle={admin?"Daftar laporan yang dapat ditinjau petugas.":"Daftar laporan milik akunmu."} action={!admin?<Link href="/user/new-report" className="btn btn-primary">Buat laporan</Link>:undefined}/>
       <div className="card filters">
         <label className="field"><span className="label">Cari laporan</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nomor, kategori, atau isi laporan"/></label>
-        <label className="field"><span className="label">Status</span><select value={status} onChange={e=>{setStatus(e.target.value);setCursor(null);}}><option value="">Semua status</option>{Object.entries(STATUS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+        <div className="field">
+          <label htmlFor="reports-filter-status" className="label">Status</label>
+          <CustomSelect
+            id="reports-filter-status"
+            value={status}
+            onChange={(val) => { setStatus(val); setCursor(null); }}
+            options={[
+              { value: "", label: "Semua status" },
+              ...Object.entries(STATUS).map(([k, v]) => ({ value: k, label: v })),
+            ]}
+          />
+        </div>
         <button type="button" className="btn btn-outline btn-icon-sq" onClick={()=>void load(true)} disabled={busy} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={18} className={busy?"icon-spin":undefined} aria-hidden/></button>
       </div>
       {error&&<Alert>{error}</Alert>}
@@ -323,7 +348,15 @@ function Detail({id,admin}:{id:string;admin:boolean}) {
             {(ALLOWED_STATUS_TRANSITIONS[report.status] as readonly ReportStatus[]).length===0?(
               <p className="help">Laporan ini sudah berstatus akhir, jadi tidak ada perubahan status yang tersedia.</p>
             ):(<>
-              <label className="field"><span className="label">Status baru</span><select value={next} onChange={e=>setNext(e.target.value as ReportStatus)}>{(ALLOWED_STATUS_TRANSITIONS[report.status] as readonly ReportStatus[]).map(s=><option key={s} value={s}>{STATUS[s]}</option>)}</select></label>
+              <div className="field">
+                <label htmlFor="detail-next-status" className="label">Status baru</label>
+                <CustomSelect
+                  id="detail-next-status"
+                  value={next}
+                  onChange={(val) => setNext(val as ReportStatus)}
+                  options={(ALLOWED_STATUS_TRANSITIONS[report.status] as readonly ReportStatus[]).map((s) => ({ value: s, label: STATUS[s] }))}
+                />
+              </div>
               <label className="field"><span className="label">Catatan {isStatusNoteRequired(report.status,next)?<em className="req">wajib untuk perubahan ini</em>:<em className="opt">boleh dikosongkan</em>}</span><textarea className="textarea" style={{minHeight:120}} rows={4} required={isStatusNoteRequired(report.status,next)} value={note} onChange={e=>setNote(e.target.value)}/></label>
               <button className="btn btn-primary" disabled={busy}>{busy?"Menyimpan…":"Simpan status"}</button>
             </>)}
@@ -891,8 +924,32 @@ export function LiveAdminDashboard(){
             <label className="field"><span className="label">Judul <em className="req">wajib</em></span><input required minLength={3} maxLength={150} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Pembaruan layanan SISKA"/></label>
             <label className="field"><span className="label">Isi pesan <em className="req">wajib</em></span><textarea className="textarea" style={{minHeight:130}} required minLength={5} maxLength={1000} rows={5} value={body} onChange={e=>setBody(e.target.value)} placeholder="Tulis pembaruan, pengingat, atau perubahan penting"/></label>
             <div className="form-grid">
-              <label className="field"><span className="label">Tautkan ke</span><select value={targetType} onChange={e=>setTargetType(e.target.value as "none"|"report"|"conversation"|"education")}><option value="none">Tanpa tautan</option><option value="report">Laporan</option><option value="conversation">Percakapan</option><option value="education">Edukasi</option></select></label>
-              <label className="field"><span className="label">Penerima</span><select value={targetRole} onChange={e=>setTargetRole(e.target.value as "reporter"|"all")}><option value="reporter">Pelapor saja</option><option value="all">Semua pengguna</option></select></label>
+              <div className="field">
+                <label htmlFor="broadcast-target-type" className="label">Tautkan ke</label>
+                <CustomSelect
+                  id="broadcast-target-type"
+                  value={targetType}
+                  onChange={(val) => setTargetType(val as "none" | "report" | "conversation" | "education")}
+                  options={[
+                    { value: "none", label: "Tanpa tautan" },
+                    { value: "report", label: "Laporan" },
+                    { value: "conversation", label: "Percakapan" },
+                    { value: "education", label: "Edukasi" },
+                  ]}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="broadcast-target-role" className="label">Penerima</label>
+                <CustomSelect
+                  id="broadcast-target-role"
+                  value={targetRole}
+                  onChange={(val) => setTargetRole(val as "reporter" | "all")}
+                  options={[
+                    { value: "reporter", label: "Pelapor saja" },
+                    { value: "all", label: "Semua pengguna" },
+                  ]}
+                />
+              </div>
             </div>
             <label className="field"><span className="label">ID tautan <em className="opt">boleh dikosongkan</em></span><input value={targetId} onChange={e=>setTargetId(e.target.value)} placeholder="Contoh: rpt_123 atau edu_456" disabled={targetType==="none"} maxLength={120}/></label>
           </div>

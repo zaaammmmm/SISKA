@@ -528,6 +528,169 @@ body:has(.shell[data-superapp-nav="true"]) .skip-link:focus { top: 76px; }
 .field select, .select { appearance: none; -webkit-appearance: none; padding-right: 46px; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2314261B' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 16px center; }
+
+/* ---------- Custom Dropdown (CustomSelect) ---------- */
+.cs-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.cs-required-proxy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+}
+.cs-trigger {
+  width: 100%;
+  min-height: 50px;
+  padding: 11px 16px;
+  background: var(--surface);
+  border: 1.5px solid var(--field);
+  border-radius: var(--r-ctl);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--font);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: border-color var(--ms-duration-fast) var(--ms-easing), box-shadow var(--ms-duration-fast) var(--ms-easing), background-color var(--ms-duration-fast) var(--ms-easing);
+}
+.cs-trigger.is-placeholder {
+  color: var(--muted);
+  font-weight: 400;
+}
+.cs-trigger:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+.cs-wrap.open .cs-trigger,
+.cs-trigger:focus-visible {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 4px rgba(28, 93, 168, .20);
+}
+.cs-trigger:disabled {
+  background: var(--bg);
+  color: var(--muted);
+  border-color: var(--line-strong);
+  cursor: not-allowed;
+}
+.cs-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform var(--ms-duration-base) var(--ms-easing), color var(--ms-duration-fast) var(--ms-easing);
+}
+.cs-wrap.open .cs-chevron {
+  transform: rotate(180deg);
+  color: var(--primary);
+}
+.cs-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 45;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: var(--sh-2);
+  padding: 6px;
+  transform-origin: top center;
+  animation: csDropDown 180ms var(--ms-easing) forwards;
+}
+@keyframes csDropDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scaleY(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+.cs-list {
+  display: grid;
+  gap: 2px;
+  max-height: 268px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.cs-list::-webkit-scrollbar {
+  width: 6px;
+}
+.cs-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cs-list::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+.cs-option {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: var(--r-ctl);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: .9375rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  transition: background-color var(--ms-duration-fast) var(--ms-easing), border-color var(--ms-duration-fast) var(--ms-easing), color var(--ms-duration-fast) var(--ms-easing);
+}
+.cs-option:hover:not(:disabled),
+.cs-option.is-highlighted:not(:disabled) {
+  background: var(--bg);
+  border-color: var(--line-strong);
+}
+.cs-option.is-selected {
+  background: var(--primary-50);
+  border-color: var(--primary-100);
+  color: var(--primary-700);
+  font-weight: 600;
+}
+.cs-option.is-selected.is-highlighted,
+.cs-option.is-selected:hover:not(:disabled) {
+  background: var(--primary-50);
+  border-color: var(--primary);
+}
+.cs-option:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.cs-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-menu { animation: none; }
+  .cs-chevron { transition: none; }
+}
 .field input[type="file"] { font-size: .875rem; color: var(--text); padding: 6px 0; max-width: 100%; }
 .field input[type="file"]::file-selector-button { margin-right: 14px; min-height: 42px; padding: 0 18px; border: 1.5px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 .field input[type="file"]::file-selector-button:hover { border-color: var(--primary); color: var(--primary); }
