@@ -4,8 +4,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { signOut } from "firebase/auth";
 import {
-  ArrowLeft, Bot, ChevronDown, Copy, FilePlus2, Headset, LayoutGrid, LogOut, Menu, FileText,
-  MessagesSquare, SlidersHorizontal,
+  ArrowLeft, Bot, ChevronDown, ChevronRight, Copy, FilePlus2, Headset, LayoutGrid, LogOut, Menu, FileText,
+  MessagesSquare, SlidersHorizontal, UserRound, X,
 } from "lucide-react";
 import { AliasOnboardingModal, AliasStatusNotice } from "@/components/alias-onboarding";
 import { IdleWarningBanner } from "@/components/idle-warning-banner";
@@ -43,6 +43,7 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [chatSheetOpen, setChatSheetOpen] = useState(false);
   const [superappNavReady, setSuperappNavReady] = useState(false);
   const [savedAliasNotice, setSavedAliasNotice] = useState<string | null>(null);
   // Badge sidebar memakai sumber yang sama dengan lonceng: laporan unik + pengguna unik.
@@ -56,7 +57,18 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   const isLocalSession = !me.loading && me.authSource === "local";
   const localRoleLabel = me.role === "admin" ? "Petugas" : me.role === "reporter" ? "Pelapor" : admin ? "Petugas" : "Pelapor";
 
-  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    setOpen(false);
+    setChatSheetOpen(false);
+  }, [pathname]);
+  useEffect(() => {
+    if (!chatSheetOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setChatSheetOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [chatSheetOpen]);
   useEffect(() => {
     const close = (e: MouseEvent) => menuRef.current && !menuRef.current.contains(e.target as Node) && setMenu(false);
     document.addEventListener("mousedown", close);
@@ -80,6 +92,16 @@ export function AppShell({ role, children }: { role: Role; children: React.React
     n.exact
       ? pathname === n.href || pathname === "/dashboard"
       : pathname === n.href || pathname.startsWith(n.href + "/");
+
+  const isUserChatActive =
+    !admin &&
+    (chatSheetOpen ||
+      pathname === "/user/chat" ||
+      pathname.startsWith("/user/chat/") ||
+      pathname === "/user/ai" ||
+      pathname.startsWith("/user/ai/"));
+
+  const formatBadge = (count: number) => (count > 99 ? "99+" : String(count));
 
   return (
     <>
@@ -127,6 +149,7 @@ export function AppShell({ role, children }: { role: Role; children: React.React
         <header className="topbar">
           <div className="crumb">
             <button className="menu-btn" onClick={() => setOpen(true)} aria-label="Buka menu" aria-expanded={open}><Menu aria-hidden /></button>
+            <span className="mobile-brand"><Logo size={30} /></span>
             <span>{admin ? "Ruang petugas" : "Ruang pengguna"}</span>
           </div>
           <div className="topbar-right">
@@ -180,6 +203,134 @@ export function AppShell({ role, children }: { role: Role; children: React.React
           )}
         </main>
       </div>
+
+      {/* Navigasi bawah khusus tampilan mobile (<= 960px); desktop tetap memakai sidebar */}
+      <nav className="bottom-nav" aria-label="Navigasi utama mobile">
+        {admin ? (
+          <>
+            <Link href="/admin" className={`bottom-nav-item ${isActive({ href: "/admin", exact: true }) ? "active" : ""}`} aria-current={isActive({ href: "/admin", exact: true }) ? "page" : undefined}>
+              <span className="bottom-nav-icon"><LayoutGrid aria-hidden /></span>
+              <span className="bottom-nav-label">Beranda</span>
+            </Link>
+            <Link href="/admin/reports" className={`bottom-nav-item ${isActive({ href: "/admin/reports" }) ? "active" : ""}`} aria-current={isActive({ href: "/admin/reports" }) ? "page" : undefined}>
+              <span className="bottom-nav-icon">
+                <Copy aria-hidden />
+                {unread.reports > 0 && <span className="bottom-nav-badge" aria-label={`${unread.reports} laporan belum dibaca`}>{formatBadge(unread.reports)}</span>}
+              </span>
+              <span className="bottom-nav-label">Laporan</span>
+            </Link>
+            <Link href="/admin/chat" className={`bottom-nav-item ${isActive({ href: "/admin/chat" }) ? "active" : ""}`} aria-current={isActive({ href: "/admin/chat" }) ? "page" : undefined}>
+              <span className="bottom-nav-icon">
+                <MessagesSquare aria-hidden />
+                {unread.chats > 0 && <span className="bottom-nav-badge" aria-label={`${unread.chats} pesan belum dibaca`}>{formatBadge(unread.chats)}</span>}
+              </span>
+              <span className="bottom-nav-label">Chat</span>
+            </Link>
+            <Link href="/admin/documents" className={`bottom-nav-item ${isActive({ href: "/admin/documents" }) ? "active" : ""}`} aria-current={isActive({ href: "/admin/documents" }) ? "page" : undefined}>
+              <span className="bottom-nav-icon"><SlidersHorizontal aria-hidden /></span>
+              <span className="bottom-nav-label">Dokumen</span>
+            </Link>
+            <Link href="/admin/audit" className={`bottom-nav-item ${isActive({ href: "/admin/audit" }) ? "active" : ""}`} aria-current={isActive({ href: "/admin/audit" }) ? "page" : undefined}>
+              <span className="bottom-nav-icon"><FileText aria-hidden /></span>
+              <span className="bottom-nav-label">Audit</span>
+            </Link>
+          </>
+        ) : (
+          <>
+            <Link href="/user" className={`bottom-nav-item ${isActive({ href: "/user", exact: true }) ? "active" : ""}`} aria-current={isActive({ href: "/user", exact: true }) ? "page" : undefined}>
+              <span className="bottom-nav-icon"><LayoutGrid aria-hidden /></span>
+              <span className="bottom-nav-label">Beranda</span>
+            </Link>
+            <Link href="/user/reports" className={`bottom-nav-item ${isActive({ href: "/user/reports" }) ? "active" : ""}`} aria-current={isActive({ href: "/user/reports" }) ? "page" : undefined}>
+              <span className="bottom-nav-icon">
+                <Copy aria-hidden />
+                {unread.reports > 0 && <span className="bottom-nav-badge" aria-label={`${unread.reports} laporan dengan pembaruan belum dibaca`}>{formatBadge(unread.reports)}</span>}
+              </span>
+              <span className="bottom-nav-label">Riwayat</span>
+            </Link>
+            <Link href="/user/new-report" className={`bottom-nav-item bottom-nav-cta ${isActive({ href: "/user/new-report" }) ? "active" : ""}`} aria-current={isActive({ href: "/user/new-report" }) ? "page" : undefined}>
+              <span className="bottom-nav-icon"><FilePlus2 aria-hidden /></span>
+              <span className="bottom-nav-label">Lapor</span>
+            </Link>
+            <button
+              type="button"
+              className={`bottom-nav-item ${isUserChatActive ? "active" : ""}`}
+              onClick={() => setChatSheetOpen((prev) => !prev)}
+              aria-label="Mulai chat dengan Admin atau SISKA AI"
+              aria-expanded={chatSheetOpen}
+              aria-controls="mobile-chat-sheet"
+            >
+              <span className="bottom-nav-icon">
+                <MessagesSquare aria-hidden />
+                {unread.chats > 0 && <span className="bottom-nav-badge" aria-label={`${unread.chats} pesan belum dibaca`}>{formatBadge(unread.chats)}</span>}
+              </span>
+              <span className="bottom-nav-label">Chat</span>
+            </button>
+            <Link href="/user/profile" className={`bottom-nav-item ${isActive({ href: "/user/profile" }) ? "active" : ""}`} aria-current={isActive({ href: "/user/profile" }) ? "page" : undefined}>
+              <span className="bottom-nav-icon"><UserRound aria-hidden /></span>
+              <span className="bottom-nav-label">Profil</span>
+            </Link>
+          </>
+        )}
+      </nav>
+
+      {!admin && chatSheetOpen && (
+        <>
+          <div className="chat-sheet-backdrop" onClick={() => setChatSheetOpen(false)} aria-hidden="true" />
+          <div
+            id="mobile-chat-sheet"
+            className="chat-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mobile-chat-sheet-title"
+          >
+            <div className="chat-sheet-handle" aria-hidden="true" />
+            <div className="chat-sheet-head">
+              <div>
+                <h2 id="mobile-chat-sheet-title">Mulai Chat</h2>
+                <p>Pilih saluran yang sesuai kebutuhanmu.</p>
+              </div>
+              <button
+                type="button"
+                className="chat-sheet-close"
+                onClick={() => setChatSheetOpen(false)}
+                aria-label="Tutup pilihan chat"
+              >
+                <X size={18} aria-hidden />
+              </button>
+            </div>
+            <div className="chat-sheet-options">
+              <Link
+                href="/user/chat"
+                className={`chat-sheet-option ${isActive({ href: "/user/chat" }) ? "active" : ""}`}
+                onClick={() => setChatSheetOpen(false)}
+              >
+                <span className="chat-sheet-option-icon"><Headset aria-hidden /></span>
+                <span className="chat-sheet-option-copy">
+                  <strong>
+                    Chat dengan Admin
+                    {unread.chats > 0 && <span className="chat-sheet-unread">{formatBadge(unread.chats)}</span>}
+                  </strong>
+                  <small>Berbicara langsung dengan petugas secara rahasia.</small>
+                </span>
+                <ChevronRight size={18} className="chat-sheet-chevron" aria-hidden />
+              </Link>
+              <Link
+                href="/user/ai"
+                className={`chat-sheet-option ${isActive({ href: "/user/ai" }) ? "active" : ""}`}
+                onClick={() => setChatSheetOpen(false)}
+              >
+                <span className="chat-sheet-option-icon"><Bot aria-hidden /></span>
+                <span className="chat-sheet-option-copy">
+                  <strong>Tanya SISKA AI</strong>
+                  <small>Informasi awal berbasis pedoman resmi. Bukan pengganti pendamping profesional.</small>
+                </span>
+                <ChevronRight size={18} className="chat-sheet-chevron" aria-hidden />
+              </Link>
+            </div>
+          </div>
+        </>
+      )}
     </div>
     </>
   );
