@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { Logo } from '@/components/logo';
 import { Note, PasswordField, TextField } from '@/components/ui';
-import { withBasePath } from '@/lib/base-path';
+import { buildSsoLaunchHref } from '@/lib/base-path';
 import { auth } from '@/lib/firebase';
 import {
   SiskaApiClientError,
@@ -166,9 +166,7 @@ export function LoginPage({
       searchParams.get('sso_notice'),
     );
   const returnTo = searchParams.get('return_to');
-  const ssoLaunchHref = returnTo
-    ? withBasePath(`/api/v1/auth/sso/launch?return_to=${encodeURIComponent(returnTo)}`)
-    : withBasePath('/api/v1/auth/sso/launch');
+  const ssoLaunchHref = buildSsoLaunchHref(returnTo);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -338,7 +336,7 @@ export function RegisterPage({
             institusi melalui portal My-SUKA untuk masuk ke layanan SISKA.
           </p>
           <a
-            href={withBasePath('/api/v1/auth/sso/launch')}
+            href={buildSsoLaunchHref()}
             className="btn btn-primary sso-cta-btn"
           >
             <LogIn size={18} aria-hidden /> Masuk dengan My-SUKA

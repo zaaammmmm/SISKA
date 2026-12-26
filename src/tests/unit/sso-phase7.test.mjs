@@ -27,6 +27,7 @@ import { GET as notificationsGet } from '@/app/api/v1/notifications/route';
 import { clearPrivateSsoClientStorage } from '@/lib/sso-storage-cleanup';
 
 import { middleware, config as middlewareConfig } from '@/middleware';
+import { buildSsoLaunchHref } from '@/lib/base-path';
 import {
   resolveMiddlewareAction,
   stripBasePath,
@@ -523,7 +524,7 @@ test('T7.3: UI dashboard/shell/profil/login mematuhi Contract §8.2, §9.7, roll
     new URL('../../components/auth-pages.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(authPagesSrc, /withBasePath\('\/api\/v1\/auth\/sso\/launch'\)/);
+  assert.match(authPagesSrc, /buildSsoLaunchHref\(/);
   assert.match(authPagesSrc, /Masuk dengan My-SUKA/);
   assert.match(authPagesSrc, /createLocalAuthSession/);
   assert.match(authPagesSrc, /!allowLocalReporterRegistration/);
@@ -1084,4 +1085,79 @@ test('Temuan #2 & #4: firebase-bridge memvalidasi sesi pusat, ensureFirebaseBrid
   assert.match(useCurrentUserSrc, /auth\.currentUser\.getIdTokenResult\(true\)/);
   assert.match(useCurrentUserSrc, /tokenResult\.claims\?\.role === current\.profile\.role/);
   assert.match(useCurrentUserSrc, /tokenResult\.claims\?\.authSource === "mysuka"/);
+});
+
+test('buildSsoLaunchHref & middleware arahkan SSO launch ke origin kanonik di production', async () => {
+  await withEnv(
+    {
+      NODE_ENV: 'test',
+      NEXT_PUBLIC_BASE_PATH: '/siska',
+      NEXT_PUBLIC_CANONICAL_ORIGIN: undefined,
+      VERCEL_ENV: undefined,
+      NEXT_PUBLIC_VERCEL_ENV: undefined,
+    },
+    async () => {
+      assert.equal(buildSsoLaunchHref(), '/siska/api/v1/auth/sso/launch');
+      assert.equal(
+        buildSsoLaunchHref('/siska/dashboard'),
+        '/siska/api/v1/auth/sso/launch?return_to=%2Fsiska%2Fdashboard',
+      );
+    },
+  );
+
+  await withEnv(
+    {
+      NODE_ENV: 'production',
+      NEXT_PUBLIC_BASE_PATH: '/siska',
+      NEXT_PUBLIC_CANONICAL_ORIGIN: undefined,
+      VERCEL_ENV: 'production',
+      NEXT_PUBLIC_VERCEL_ENV: 'production',
+    },
+    async () => {
+      assert.equal(
+        buildSsoLaunchHref(),
+        'https://mysuka.web.id/siska/api/v1/auth/sso/launch',
+      );
+      assert.equal(
+        buildSsoLaunchHref('/siska/user/new-report'),
+        'https://mysuka.web.id/siska/api/v1/auth/sso/launch?return_to=%2Fsiska%2Fuser%2Fnew-report',
+      );
+
+      const vercelDashRes = middleware(
+        new NextRequest('https://siska-theta.vercel.app/siska/dashboard'),
+      );
+      assert.equal(vercelDashRes.status, 307);
+      assert.equal(
+        vercelDashRes.headers.get('location'),
+        'https://mysuka.web.id/siska/api/v1/auth/sso/launch?return_to=%2Fsiska%2Fdashboard',
+      );
+    },
+  );
+
+  await withEnv(
+    {
+      NODE_ENV: 'production',
+      NEXT_PUBLIC_BASE_PATH: '/siska',
+      NEXT_PUBLIC_CANONICAL_ORIGIN: undefined,
+      VERCEL_ENV: 'preview',
+      NEXT_PUBLIC_VERCEL_ENV: 'preview',
+    },
+    async () => {
+      assert.equal(buildSsoLaunchHref(), '/siska/api/v1/auth/sso/launch');
+    },
+  );
+
+  await withEnv(
+    {
+      NODE_ENV: 'production',
+      NEXT_PUBLIC_BASE_PATH: '/siska',
+      NEXT_PUBLIC_CANONICAL_ORIGIN: 'https://siska.mysuka.web.id/ignored-path',
+    },
+    async () => {
+      assert.equal(
+        buildSsoLaunchHref(),
+        'https://siska.mysuka.web.id/siska/api/v1/auth/sso/launch',
+      );
+    },
+  );
 });

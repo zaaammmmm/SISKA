@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getBasePath, withBasePath } from '@/lib/base-path';
+import { getBasePath, resolveCanonicalOrigin, withBasePath } from '@/lib/base-path';
 import {
   SSO_SESSION_COOKIE_NAME,
   resolveMiddlewareAction,
@@ -59,11 +59,23 @@ export function middleware(request: NextRequest) {
         headers: { 'Cache-Control': 'no-store, max-age=0' },
       });
     }
-    const targetUrl = buildMiddlewareRedirectUrl(
-      request,
-      decision.internalTarget,
-      decision.query,
-    );
+    const canonicalOrigin =
+      decision.internalTarget === '/api/v1/auth/sso/launch'
+        ? resolveCanonicalOrigin()
+        : '';
+    const targetUrl = canonicalOrigin
+      ? (() => {
+          const url = new URL(withBasePath(decision.internalTarget), canonicalOrigin);
+          for (const [key, value] of Object.entries(decision.query)) {
+            url.searchParams.set(key, value);
+          }
+          return url;
+        })()
+      : buildMiddlewareRedirectUrl(
+          request,
+          decision.internalTarget,
+          decision.query,
+        );
     const response = NextResponse.redirect(targetUrl, 307);
     response.headers.set('Cache-Control', 'no-store, max-age=0');
     return response;

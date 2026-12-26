@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Info } from "lucide-react";
 import { PublicFooter, PublicHeader } from "@/components/public-chrome";
-import { withBasePath } from "@/lib/base-path";
+import { buildSsoLaunchHref } from "@/lib/base-path";
 
 const lessons = [
   { id: "1", title: "Fisik", subtitle: "Apa itu kekerasan fisik?", short: "Kontak atau tindakan fisik yang menyakiti atau melanggar batas tubuh.", icon: "01", intro: "Kekerasan fisik adalah tindakan yang menggunakan kekuatan atau kontak tubuh secara tidak diinginkan dan dapat menimbulkan rasa sakit, cedera, atau ketakutan.", examples: ["Memukul, menendang, mendorong, atau mencubit.", "Menahan seseorang agar tidak pergi atau bergerak.", "Menyentuh tubuh tanpa persetujuan."], impact: "Dampaknya dapat berupa cedera, rasa takut, kehilangan rasa aman, atau kesulitan menjalani aktivitas sehari-hari. Setiap orang dapat merespons pengalaman secara berbeda.", action: "Utamakan keselamatan. Jika memungkinkan, menjauh ke tempat aman dan hubungi orang tepercaya atau petugas yang dapat mendampingi." },
@@ -16,7 +16,7 @@ export function ServicesPage({
 }: {
   allowRegistration?: boolean;
 } = {}) {
-  const ssoLaunchHref = withBasePath("/api/v1/auth/sso/launch");
+  const ssoLaunchHref = buildSsoLaunchHref();
   const services = [
     {
       title: "Pelaporan yang terarah",
@@ -189,7 +189,7 @@ export function AboutPage({
 }: {
   allowRegistration?: boolean;
 } = {}) {
-  const ssoLaunchHref = withBasePath("/api/v1/auth/sso/launch");
+  const ssoLaunchHref = buildSsoLaunchHref();
   return (
     <>
       <PublicHeader active="about" allowRegistration={allowRegistration} />

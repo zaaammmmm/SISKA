@@ -5,7 +5,7 @@ import {
   LiveAdminDashboard,
   LiveUserDashboard,
 } from '@/components/live-pages';
-import { withBasePath } from '@/lib/base-path';
+import { buildSsoLaunchHref, resolveCanonicalOrigin, withBasePath } from '@/lib/base-path';
 import { ApiError } from '@/server/errors/api-error';
 import { ensureCentralSessionActive } from '@/server/sso/central-session.service';
 import { SSO_COOKIE_NAMES } from '@/server/sso/config';
@@ -20,8 +20,11 @@ export default async function DashboardPage() {
 
   if (!rawToken) {
     // Next.js redirect() menambahkan basePath '/siska' otomatis pada tujuan app-relative
+    const returnTo = withBasePath('/dashboard');
     redirect(
-      `/api/v1/auth/sso/launch?return_to=${encodeURIComponent(withBasePath('/dashboard'))}`,
+      resolveCanonicalOrigin()
+        ? buildSsoLaunchHref(returnTo)
+        : `/api/v1/auth/sso/launch?return_to=${encodeURIComponent(returnTo)}`,
     );
   }
 

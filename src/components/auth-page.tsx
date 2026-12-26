@@ -19,7 +19,7 @@ import {
 } from 'firebase/auth';
 import { Logo as Brand } from '@/components/logo';
 import * as Icon from 'lucide-react';
-import { withBasePath } from '@/lib/base-path';
+import { buildSsoLaunchHref, withBasePath } from '@/lib/base-path';
 import { auth } from '@/lib/firebase';
 import {
   SiskaApiClientError,
@@ -228,7 +228,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
               {mode === 'login' && (
                 <div style={{ marginBottom: 18 }}>
                   <a
-                    href={withBasePath('/api/v1/auth/sso/launch')}
+                    href={buildSsoLaunchHref()}
                     className="btn btn-primary"
                     style={{ width: '100%' }}
                   >

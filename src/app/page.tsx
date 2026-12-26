@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 import { PublicFooter, PublicHeader } from "@/components/public-chrome";
-import { withBasePath } from "@/lib/base-path";
+import { buildSsoLaunchHref, withBasePath } from "@/lib/base-path";
 import { useCurrentUser } from "@/lib/use-current-user";
 
 const facts = [
@@ -38,11 +38,7 @@ export default function Home() {
     }
 
     if (!me.live) {
-      window.location.assign(
-        withBasePath(
-          `/api/v1/auth/sso/launch?return_to=${encodeURIComponent(withBasePath(path))}`,
-        ),
-      );
+      window.location.assign(buildSsoLaunchHref(withBasePath(path)));
       return;
     }
 
