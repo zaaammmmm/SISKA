@@ -76,6 +76,19 @@ const nextConfig: NextConfig = {
       './node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs',
     ],
   },
+  async redirects() {
+    if (!normalizedBasePath) {
+      return [];
+    }
+    return [
+      {
+        source: '/',
+        destination: normalizedBasePath,
+        basePath: false,
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {
