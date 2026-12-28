@@ -1178,7 +1178,9 @@ button.input-icon svg { width: 20px; height: 20px; }
 .table-wrap tbody tr:hover td { background: #f4f8f5; }
 .table-wrap tbody tr.report-row { cursor: pointer; transition: background-color .16s ease, box-shadow .16s ease; }
 .table-wrap tbody tr.report-row:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
-.table-wrap tbody tr.report-row-unread td { background: var(--ms-color-warning-soft); }
+.table-wrap tbody tr.report-row-unread td { background: var(--ms-color-warning-soft); font-weight: 700; color: var(--ink); }
+.table-wrap tbody tr.report-row-unread td:first-child { box-shadow: inset 4px 0 0 var(--ms-color-warning); }
+.table-wrap tbody tr.report-row-unread td b { font-weight: 800; }
 .table-wrap tbody tr.report-row-unread:hover td { background: #f8e5ce; }
 .report-number-cell { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 9px; }
 .report-unread-label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ms-color-warning-border); border-radius: 999px; padding: 4px 9px; background: var(--ms-color-warning-soft); color: var(--ms-color-warning); font-size: .6875rem; font-weight: 700; white-space: nowrap; }

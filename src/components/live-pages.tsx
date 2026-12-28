@@ -67,6 +67,42 @@ function ChatMessagesSkeleton() {
     </div>
   );
 }
+function ReportDetailSkeleton() {
+  return (
+    <div className="two-col wide-right" aria-busy="true" role="status" aria-label="Memuat detail laporan">
+      <div className="detail-main" style={{ display: "grid", gap: 20 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
+          <div className="skeleton skeleton-title" style={{ width: 200 }} />
+          <div className="skeleton skeleton-pill" style={{ width: 130 }} />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 14 }}>
+          <div className="skeleton" style={{ height: 48, borderRadius: 10 }} />
+          <div className="skeleton" style={{ height: 48, borderRadius: 10 }} />
+          <div className="skeleton" style={{ height: 48, borderRadius: 10 }} />
+          <div className="skeleton" style={{ height: 48, borderRadius: 10 }} />
+        </div>
+        <div style={{ display: "grid", gap: 10 }}>
+          <div className="skeleton skeleton-title small" />
+          <div className="skeleton skeleton-line" />
+          <div className="skeleton skeleton-line" />
+          <div className="skeleton skeleton-line short" />
+        </div>
+        <div style={{ display: "grid", gap: 10 }}>
+          <div className="skeleton skeleton-title small" />
+          <div className="skeleton" style={{ height: 52, borderRadius: 10 }} />
+        </div>
+      </div>
+      <div className="side-panel" style={{ display: "grid", gap: 14, alignContent: "start" }}>
+        <div className="skeleton skeleton-title small" />
+        <div className="skeleton skeleton-line short" />
+        <div className="skeleton" style={{ height: 44, borderRadius: 10 }} />
+        <div className="skeleton" style={{ height: 110, borderRadius: 10 }} />
+        <div className="skeleton skeleton-button" />
+      </div>
+      <span className="sr-only">Memuat detail laporan…</span>
+    </div>
+  );
+}
 function ReportRows({ rows, admin = false, filtering = false, unreadReportIds }: { rows: SerializedReport[]; admin?: boolean; filtering?: boolean; unreadReportIds?: ReadonlySet<string> }) {
   const router = useRouter();
   if (!rows.length) {
@@ -291,6 +327,7 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
   const searchParams = useSearchParams();
   const [rows,setRows]=useState<SerializedReport[]>([]); const [cursor,setCursor]=useState<string|null>(null); const [next,setNext]=useState<string|null>(null); const [status,setStatus]=useState(""); const [query,setQuery]=useState(""); const [error,setError]=useState(""); const [busy,setBusy]=useState(true);
   const [unreadReportIds,setUnreadReportIds]=useState<Set<string>>(()=>new Set());
+  const unreadSummary=useUnreadSummary();
   const load=useCallback(async(reset=true)=>{setBusy(true);setError("");try{const result=await fetchReportsPage({limit:20,status:status ? status as ReportStatus : undefined,cursor:reset?undefined:cursor});setRows(old=>reset?result.items:[...old,...result.items]);setNext(result.nextCursor);setCursor(result.nextCursor);}catch(e){setError(errorText(e));}finally{setBusy(false);}},[status,cursor]);
   useEffect(()=>{void load(true);},[status]);
   useEffect(()=>{
@@ -301,7 +338,7 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
         const unreadIds=new Set<string>();
         const page=await fetchNotifications({unreadOnly:true,limit:50,background:true});
         for(const notification of page.items){
-          if(notification.type==="new_report_submitted" && notification.targetType==="report" && notification.targetId){
+          if(notification.targetType==="report" && notification.targetId){
             unreadIds.add(notification.targetId);
           }
         }
@@ -315,7 +352,7 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
     window.addEventListener(NOTIFICATIONS_CHANGED_EVENT,handleRefresh);
     window.addEventListener("focus",handleRefresh);
     return()=>{cancelled=true;window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT,handleRefresh);window.removeEventListener("focus",handleRefresh);};
-  },[admin]);
+  },[admin,unreadSummary.reports]);
   const filtered=useMemo(()=>rows.filter(r=>(r.id+r.category+r.description).toLowerCase().includes(query.toLowerCase())),[rows,query]);
 
   useEffect(() => {
@@ -360,9 +397,8 @@ function Detail({id,admin}:{id:string;admin:boolean}) {
  const [report,setReport]=useState<SerializedReportDetail|null>(null);const [error,setError]=useState("");const [busy,setBusy]=useState(false);const [uploadBusy,setUploadBusy]=useState(false);const [next,setNext]=useState<ReportStatus>("under_review");const [note,setNote]=useState("");
  const [previews,setPreviews]=useState<Record<string,SignedDownloadUrlResult&{revealed?:boolean}>>({});
  const load=useCallback(async()=>{try{setError("");const r=await fetchReportDetail(id);setReport(r);setNext(r.status==="submitted"?"under_review":r.status==="under_review"?"in_progress":"resolved");}catch(e){setError(errorText(e));}},[id]);useEffect(()=>{void load();},[load]);
- // Membuka detail laporan = membaca pembaruannya. Badge sidebar/lonceng turun tanpa menunggu klik lonceng.
- const reportStatus=report?.status;
- useEffect(()=>{if(!reportStatus)return;void markNotificationsReadByTarget("report",id).catch(()=>undefined);},[id,reportStatus]);
+ // Membuka detail laporan = langsung tandai notifikasi laporan terkait sebagai terbaca agar badge & daftar ikut terbarui.
+ useEffect(()=>{if(!id)return;void markNotificationsReadByTarget("report",id).catch(()=>undefined);},[id]);
  async function update(e:React.FormEvent){e.preventDefault();if(!report)return;setBusy(true);setError("");try{await transitionReportStatusByAdmin(id,{status:next,note:note.trim()||undefined});await load();setNote("");}catch(e){setError(errorText(e));}finally{setBusy(false);}}
  async function download(evidenceId:string){try{const {url}=await fetchEvidenceSignedDownloadUrl(id,evidenceId);window.open(url,"_blank","noopener,noreferrer");}catch(e){setError(errorText(e));}}
  async function previewPhoto(evidenceId:string){try{setError("");const res=await fetchEvidenceSignedDownloadUrl(id,evidenceId);setPreviews(old=>({...old,[evidenceId]:{...res,revealed:false}}));}catch(e){setError(errorText(e));}}
@@ -372,7 +408,7 @@ function Detail({id,admin}:{id:string;admin:boolean}) {
   <AppShell role={admin?"admin":"user"}>
     <Head title="Detail laporan" subtitle={`Nomor laporan ${id}`} action={<Link className="btn btn-outline" href={admin?"/admin/reports":"/user/reports"}>Kembali ke daftar</Link>}/>
     {error&&<Alert>{error}</Alert>}
-    {!report?<p className="loading" role="status">Memuat detail laporan…</p>:(
+    {!report&&!error?<ReportDetailSkeleton/>:!report?null:(
       <div className="two-col wide-right">
         <div className="detail-main">
           <div className="detail-title"><h2>{report.id}</h2><StatusLabel status={report.status}/></div>
