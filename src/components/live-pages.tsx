@@ -572,10 +572,12 @@ function ConversationChat({admin}:{admin:boolean}) {
   };
  },[admin,loadConversationsFromApi]);
 
- // Pesan percakapan aktif: ambil isi terdekripsi dari API backend terlebih dahulu,
- // lalu gunakan snapshot Firestore sebagai pemicu pembaruan inkremental via cursor.
+ const messagesSyncRef=useRef<((sig:string)=>void)|null>(null);
+
+ // Pesan percakapan aktif: muat segera via API backend (cookie sesi),
+ // tanpa menunggu bridge Firebase Auth selesai.
  useEffect(()=>{
-  if(!db||!active){setMessages([]);setMessagesConv("");return;}
+  if(!active){setMessages([]);setMessagesConv("");messagesSyncRef.current=null;return;}
   let cancelled=false;
   let loadedIdsSig:string|null=null;
   let latestSnapshotSig:string|null=null;
@@ -621,31 +623,26 @@ function ConversationChat({admin}:{admin:boolean}) {
      void loadMessagesFromApi(true,Boolean(lastLoadedId));
     }
    }catch(cause){
-    if(!cancelled&&auth?.currentUser){
+    if(!cancelled){
      console.error(`[SISKA CHAT] API messages load (${active}):`,cause);
      setError(errorText(cause));
     }
    }
   };
 
-  void loadMessagesFromApi(false,false);
-
-  const messagesQuery=query(collection(db,"conversations",active,"messages"),orderBy("createdAt","asc"));
-  const unsubscribe=onSnapshot(messagesQuery,snapshot=>{
-   const sig=snapshot.docs.map(item=>item.id).join(",");
+  messagesSyncRef.current=(sig:string)=>{
    latestSnapshotSig=sig;
    if(loadedIdsSig!==null&&sig!==loadedIdsSig){
     const isAppend=loadedIdsSig===""||sig.startsWith(`${loadedIdsSig},`);
     void loadMessagesFromApi(true,isAppend && Boolean(lastLoadedId));
    }
-  },listenerError=>{
-   if(!auth?.currentUser)return;
-   console.error(`[SISKA CHAT] Messages listener (${active}):`,listenerError);
-   setError(`Gagal memantau pembaruan pesan realtime: ${listenerError.message}`);
-  });
+  };
+
+  void loadMessagesFromApi(false,false);
+
   const stop=()=>{
    cancelled=true;
-   unsubscribe();
+   messagesSyncRef.current=null;
   };
   window.addEventListener("siska:before-logout",stop);
   window.addEventListener("siska:session-revoked",stop);
@@ -655,6 +652,28 @@ function ConversationChat({admin}:{admin:boolean}) {
    stop();
   };
  },[active]);
+
+ // Pasang listener Firestore realtime hanya setelah Firebase bridge auth selesai (currentUid terisi).
+ useEffect(()=>{
+  if(!db||!active||!currentUid)return;
+  const messagesQuery=query(collection(db,"conversations",active,"messages"),orderBy("createdAt","asc"));
+  const unsubscribe=onSnapshot(messagesQuery,snapshot=>{
+   const sig=snapshot.docs.map(item=>item.id).join(",");
+   messagesSyncRef.current?.(sig);
+  },listenerError=>{
+   if(!auth?.currentUser)return;
+   console.error(`[SISKA CHAT] Messages listener (${active}):`,listenerError);
+   setError(`Gagal memantau pembaruan pesan realtime: ${listenerError.message}`);
+  });
+  const stop=()=>unsubscribe();
+  window.addEventListener("siska:before-logout",stop);
+  window.addEventListener("siska:session-revoked",stop);
+  return ()=>{
+   window.removeEventListener("siska:before-logout",stop);
+   window.removeEventListener("siska:session-revoked",stop);
+   stop();
+  };
+ },[active,currentUid]);
 
  // ===== Status baca =====
  // 1) Membuka percakapan, 2) pesan masuk saat percakapan terbuka, 3) kembali ke tab ini
