@@ -33,6 +33,26 @@ const STATUS: Record<ReportStatus, string> = {
 const STATUS_CLASS: Record<ReportStatus, string> = {
   submitted: "amber", under_review: "blue", in_progress: "teal", resolved: "green", rejected: "plum",
 };
+
+// Cache memori sesi (Stale-While-Revalidate) agar navigasi ulang antar halaman instan tanpa skeleton berulang.
+// Otomatis dibersihkan saat logout / sesi dicabut agar tidak ada kebocoran data lintas akun.
+const pageCache = new Map<string, unknown>();
+let pageCacheEventsBound = false;
+function ensurePageCacheCleanup() {
+  if (typeof window === "undefined" || pageCacheEventsBound) return;
+  pageCacheEventsBound = true;
+  const clear = () => pageCache.clear();
+  window.addEventListener("siska:before-logout", clear);
+  window.addEventListener("siska:session-revoked", clear);
+}
+function getCachedPage<T>(key: string): T | undefined {
+  ensurePageCacheCleanup();
+  return pageCache.get(key) as T | undefined;
+}
+function setCachedPage<T>(key: string, value: T): void {
+  ensurePageCacheCleanup();
+  pageCache.set(key, value);
+}
 const dateText = (value?: string | null) => value ? new Date(value).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "Tidak dicantumkan";
 const errorText = (e: unknown) => e instanceof SiskaApiClientError ? e.message : "Permintaan gagal. Periksa koneksi dan coba kembali.";
 function Head({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) { return <div className="page-head"><div><h1>{title}</h1><p>{subtitle}</p></div>{action}</div>; }
@@ -160,11 +180,25 @@ function ReportRows({ rows, admin = false, filtering = false, unreadReportIds }:
 }
 
 export function LiveUserDashboard() {
-  const [summary, setSummary] = useState<ReportsSummaryResult | null>(null);
-  const [rows, setRows] = useState<SerializedReport[]>([]);
+  const cached = getCachedPage<{ summary: ReportsSummaryResult; rows: SerializedReport[] }>("user:dashboard");
+  const [summary, setSummary] = useState<ReportsSummaryResult | null>(() => cached?.summary ?? null);
+  const [rows, setRows] = useState<SerializedReport[]>(() => cached?.rows ?? []);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const load = useCallback(async () => { setLoading(true); setError(""); try { const [s, r] = await Promise.all([fetchReportsSummary(), fetchReportsPage({ limit: 5 })]); setSummary(s); setRows(r.items); } catch(e) { setError(errorText(e)); } finally { setLoading(false); } }, []);
+  const [loading, setLoading] = useState(() => !cached);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [s, r] = await Promise.all([fetchReportsSummary(), fetchReportsPage({ limit: 5 })]);
+      setSummary(s);
+      setRows(r.items);
+      setCachedPage("user:dashboard", { summary: s, rows: r.items });
+    } catch(e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => { void load(); }, [load]);
   const stats = [{ label: "Total laporan", value: summary?.total ?? 0 }, ...Object.entries(STATUS).map(([key, label]) => ({ label, value: summary?.byStatus[key as ReportStatus] ?? 0 }))];
   return (
@@ -325,10 +359,39 @@ export function LiveNewReportPage() {
 export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [rows,setRows]=useState<SerializedReport[]>([]); const [cursor,setCursor]=useState<string|null>(null); const [next,setNext]=useState<string|null>(null); const [status,setStatus]=useState(""); const [query,setQuery]=useState(""); const [error,setError]=useState(""); const [busy,setBusy]=useState(true);
-  const [unreadReportIds,setUnreadReportIds]=useState<Set<string>>(()=>new Set());
+  const initialCacheKey = `${admin ? "admin" : "user"}:reports:`;
+  const initialCached = getCachedPage<{ rows: SerializedReport[]; next: string | null }>(initialCacheKey);
+  const cachedUnread = admin ? getCachedPage<string[]>("admin:unread-reports") : undefined;
+  const [rows,setRows]=useState<SerializedReport[]>(() => initialCached?.rows ?? []);
+  const [cursor,setCursor]=useState<string|null>(() => initialCached?.next ?? null);
+  const [next,setNext]=useState<string|null>(() => initialCached?.next ?? null);
+  const [status,setStatus]=useState(""); const [query,setQuery]=useState(""); const [error,setError]=useState("");
+  const [busy,setBusy]=useState(() => !initialCached);
+  const [unreadReportIds,setUnreadReportIds]=useState<Set<string>>(()=>new Set(cachedUnread ?? []));
   const unreadSummary=useUnreadSummary();
-  const load=useCallback(async(reset=true)=>{setBusy(true);setError("");try{const result=await fetchReportsPage({limit:20,status:status ? status as ReportStatus : undefined,cursor:reset?undefined:cursor});setRows(old=>reset?result.items:[...old,...result.items]);setNext(result.nextCursor);setCursor(result.nextCursor);}catch(e){setError(errorText(e));}finally{setBusy(false);}},[status,cursor]);
+  const load=useCallback(async(reset=true)=>{
+    const cacheKey = `${admin ? "admin" : "user"}:reports:${status}`;
+    if (reset) {
+      const hit = getCachedPage<{ rows: SerializedReport[]; next: string | null }>(cacheKey);
+      if (hit) {
+        setRows(hit.rows);
+        setNext(hit.next);
+        setCursor(hit.next);
+      }
+    }
+    setBusy(true);
+    setError("");
+    try{
+      const result=await fetchReportsPage({limit:20,status:status ? status as ReportStatus : undefined,cursor:reset?undefined:cursor});
+      setRows(old=>{
+        const merged = reset ? result.items : [...old, ...result.items];
+        if (reset) setCachedPage(cacheKey, { rows: merged, next: result.nextCursor });
+        return merged;
+      });
+      setNext(result.nextCursor);
+      setCursor(result.nextCursor);
+    }catch(e){setError(errorText(e));}finally{setBusy(false);}
+  },[admin,status,cursor]);
   useEffect(()=>{void load(true);},[status]);
   useEffect(()=>{
     if(!admin)return;
@@ -342,7 +405,10 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
             unreadIds.add(notification.targetId);
           }
         }
-        if(!cancelled)setUnreadReportIds(unreadIds);
+        if(!cancelled){
+          setUnreadReportIds(unreadIds);
+          setCachedPage("admin:unread-reports", Array.from(unreadIds));
+        }
       }catch{
         // Penanda belum dibuka bersifat informatif; kegagalan notifikasi tidak menghalangi daftar laporan.
       }
@@ -394,9 +460,13 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
 }
 
 function Detail({id,admin}:{id:string;admin:boolean}) {
- const [report,setReport]=useState<SerializedReportDetail|null>(null);const [error,setError]=useState("");const [busy,setBusy]=useState(false);const [uploadBusy,setUploadBusy]=useState(false);const [next,setNext]=useState<ReportStatus>("under_review");const [note,setNote]=useState("");
+ const cachedDetail = getCachedPage<SerializedReportDetail>(`report:detail:${id}`);
+ const [report,setReport]=useState<SerializedReportDetail|null>(() => cachedDetail ?? null);
+ const [error,setError]=useState("");const [busy,setBusy]=useState(false);const [uploadBusy,setUploadBusy]=useState(false);
+ const [next,setNext]=useState<ReportStatus>(() => cachedDetail ? (cachedDetail.status==="submitted"?"under_review":cachedDetail.status==="under_review"?"in_progress":"resolved") : "under_review");
+ const [note,setNote]=useState("");
  const [previews,setPreviews]=useState<Record<string,SignedDownloadUrlResult&{revealed?:boolean}>>({});
- const load=useCallback(async()=>{try{setError("");const r=await fetchReportDetail(id);setReport(r);setNext(r.status==="submitted"?"under_review":r.status==="under_review"?"in_progress":"resolved");}catch(e){setError(errorText(e));}},[id]);useEffect(()=>{void load();},[load]);
+ const load=useCallback(async()=>{try{setError("");const r=await fetchReportDetail(id);setReport(r);setCachedPage(`report:detail:${id}`,r);setNext(r.status==="submitted"?"under_review":r.status==="under_review"?"in_progress":"resolved");}catch(e){setError(errorText(e));}},[id]);useEffect(()=>{void load();},[load]);
  // Membuka detail laporan = langsung tandai notifikasi laporan terkait sebagai terbaca agar badge & daftar ikut terbarui.
  useEffect(()=>{if(!id)return;void markNotificationsReadByTarget("report",id).catch(()=>undefined);},[id]);
  async function update(e:React.FormEvent){e.preventDefault();if(!report)return;setBusy(true);setError("");try{await transitionReportStatusByAdmin(id,{status:next,note:note.trim()||undefined});await load();setNote("");}catch(e){setError(errorText(e));}finally{setBusy(false);}}
@@ -496,18 +566,22 @@ export function LiveAdminReportDetail({id}:{id:string}){return <Detail id={id} a
 function ConversationChat({admin}:{admin:boolean}) {
  const router = useRouter();
  const searchParams = useSearchParams();
- const [conversations,setConversations]=useState<SerializedConversation[]>([]);
- const [active,setActive]=useState("");
- const [messages,setMessages]=useState<SerializedMessage[]>([]);
+ const convCacheKey = `${admin ? "admin" : "user"}:conversations`;
+ const cachedConvs = getCachedPage<SerializedConversation[]>(convCacheKey);
+ const initialActive = cachedConvs?.[0]?.id ?? "";
+ const cachedInitialMsgs = initialActive ? getCachedPage<SerializedMessage[]>(`chat:messages:${initialActive}`) : undefined;
+ const [conversations,setConversations]=useState<SerializedConversation[]>(() => cachedConvs ?? []);
+ const [active,setActive]=useState(() => initialActive);
+ const [messages,setMessages]=useState<SerializedMessage[]>(() => cachedInitialMsgs ?? []);
  // Percakapan pemilik `messages` saat ini. Mencegah pesan percakapan lama dianggap milik percakapan baru.
- const [messagesConv,setMessagesConv]=useState("");
- const [reporterNames,setReporterNames]=useState<Record<string,string>>({});
- const [currentUid,setCurrentUid]=useState("");
+ const [messagesConv,setMessagesConv]=useState(() => (cachedInitialMsgs ? initialActive : ""));
+ const [reporterNames,setReporterNames]=useState<Record<string,string>>(() => getCachedPage<Record<string,string>>("admin:reporter-names") ?? {});
+ const [currentUid,setCurrentUid]=useState(() => auth?.currentUser?.uid ?? "");
  const [text,setText]=useState("");
  const [chatFile,setChatFile]=useState<File|null>(null);
  const [error,setError]=useState("");
  const [notice,setNotice]=useState("");
- const [loading,setLoading]=useState(true);
+ const [loading,setLoading]=useState(() => !cachedConvs);
  const [busy,setBusy]=useState(false);
  const [statusBusy,setStatusBusy]=useState(false);
  const [deletingId,setDeletingId]=useState("");
@@ -527,12 +601,19 @@ function ConversationChat({admin}:{admin:boolean}) {
   if(seq!==convFetchSeqRef.current)return;
   const items=result.items;
   setConversations(items);
+  setCachedPage(convCacheKey, items);
   if(admin){
    const nextNames:Record<string,string>={};
    for(const item of items){
     if(item.reporterId&&item.reporterDisplayName)nextNames[item.reporterId]=item.reporterDisplayName;
    }
-   if(Object.keys(nextNames).length>0)setReporterNames(old=>({...old,...nextNames}));
+   if(Object.keys(nextNames).length>0){
+    setReporterNames(old=>{
+     const merged={...old,...nextNames};
+     setCachedPage("admin:reporter-names", merged);
+     return merged;
+    });
+   }
   }
   const nextUnread:Record<string,number>={};
   for(const item of items){
@@ -625,10 +706,16 @@ function ConversationChat({admin}:{admin:boolean}) {
  useEffect(()=>{
   if(!active){setMessages([]);setMessagesConv("");messagesSyncRef.current=null;return;}
   let cancelled=false;
-  let loadedIdsSig:string|null=null;
+  const cachedMsgs = getCachedPage<SerializedMessage[]>(`chat:messages:${active}`);
+  let loadedIdsSig:string|null=cachedMsgs ? cachedMsgs.map(item=>item.id).join(",") : null;
   let latestSnapshotSig:string|null=null;
-  let lastLoadedId:string|null=null;
-  setMessages([]);setMessagesConv("");
+  let lastLoadedId:string|null=cachedMsgs?.length ? cachedMsgs[cachedMsgs.length-1].id : null;
+  if(cachedMsgs){
+   setMessages(cachedMsgs);
+   setMessagesConv(active);
+  }else{
+   setMessages([]);setMessagesConv("");
+  }
 
   const fetchPagesFromApi=async(conversationId:string,seq:number,startCursor:string|null,background=false)=>{
    const collected:SerializedMessage[]=[];
@@ -656,6 +743,7 @@ function ConversationChat({admin}:{admin:boolean}) {
        const merged=[...old,...items.filter(m=>!seen.has(m.id))];
        loadedIdsSig=merged.map(m=>m.id).join(",");
        lastLoadedId=merged[merged.length-1]?.id??lastLoadedId;
+       setCachedPage(`chat:messages:${active}`, merged);
        return merged;
       });
      }
@@ -663,6 +751,7 @@ function ConversationChat({admin}:{admin:boolean}) {
      loadedIdsSig=items.map(item=>item.id).join(",");
      lastLoadedId=items[items.length-1]?.id??null;
      setMessages(items);
+     setCachedPage(`chat:messages:${active}`, items);
     }
     setMessagesConv(active);
     if(latestSnapshotSig!==null&&latestSnapshotSig!==loadedIdsSig){
@@ -993,9 +1082,10 @@ export function LiveAdminChatPage(){return <ConversationChat admin={true}/>;}
 export function LiveUserAiPage(){return <AppShell role="user"><Head title="SISKA AI" subtitle="Asisten informasi umum yang menjawab dari dokumen yang disiapkan petugas."/><AiChatPanel/></AppShell>;}
 
 export function LiveAdminDashboard(){
-  const [summary,setSummary]=useState<ReportsSummaryResult|null>(null);
-  const [rows,setRows]=useState<SerializedReport[]>([]);
-  const [loading,setLoading]=useState(true);
+  const cached = getCachedPage<{ summary: ReportsSummaryResult; rows: SerializedReport[] }>("admin:dashboard");
+  const [summary,setSummary]=useState<ReportsSummaryResult|null>(() => cached?.summary ?? null);
+  const [rows,setRows]=useState<SerializedReport[]>(() => cached?.rows ?? []);
+  const [loading,setLoading]=useState(() => !cached);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [title,setTitle]=useState("Pembaruan SISKA");
@@ -1013,6 +1103,7 @@ export function LiveAdminDashboard(){
       const [s, r] = await Promise.all([fetchReportsSummary(), fetchReportsPage({ limit: 8 })]);
       setSummary(s);
       setRows(r.items);
+      setCachedPage("admin:dashboard", { summary: s, rows: r.items });
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -1115,14 +1206,15 @@ export function LiveAdminDashboard(){
 
 
 export function LiveAdminDocumentsPage(){
- const [documents,setDocuments]=useState<SerializedAiRagDocument[]>([]);
+ const cachedDocs = getCachedPage<SerializedAiRagDocument[]>("admin:ai-docs");
+ const [documents,setDocuments]=useState<SerializedAiRagDocument[]>(() => cachedDocs ?? []);
  const [fileName,setFileName]=useState("");
  const [pdfFile,setPdfFile]=useState<File|null>(null);
  const [cite,setCite]=useState("");
  const [content,setContent]=useState("");
  const [error,setError]=useState("");
  const [notice,setNotice]=useState("");
- const [loading,setLoading]=useState(false);
+ const [loading,setLoading]=useState(() => !cachedDocs);
  const [saving,setSaving]=useState(false);
  const [deleting,setDeleting]=useState("");
  const [resetting,setResetting]=useState(false);
@@ -1133,6 +1225,7 @@ export function LiveAdminDocumentsPage(){
   try{
    const result=await fetchAiRagDocumentsByAdmin();
    setDocuments(result.items);
+   setCachedPage("admin:ai-docs", result.items);
   }catch(e){
    setError(errorText(e));
   }finally{
@@ -1289,7 +1382,7 @@ export function LiveAdminDocumentsPage(){
   </div>
   <section className="card" style={{marginTop:32}}>
    <div className="section-head"><h2>Dokumen sumber terdaftar</h2><span className="chip">{documents.length} dokumen</span></div>
-   {loading&&<p className="loading" role="status">Memuat dokumen…</p>}
+   {loading&&!documents.length&&<TableSkeleton rows={3}/>}
    {!loading&&!documents.length&&<p className="help">Belum ada dokumen sumber yang terdaftar. Unggah dokumen pertama di atas.</p>}
    {documents.map(doc=>(
     <div key={doc.file} className="doc-row">
@@ -1349,8 +1442,24 @@ const AUDIT_TARGET_LABELS: Record<string, string> = {
 };
 
 export function LiveAdminAuditPage(){
- const [events,setEvents]=useState<SerializedAuditEvent[]>([]);const [nextCursor,setNextCursor]=useState<string|null>(null);const [error,setError]=useState("");const [loading,setLoading]=useState(true);
- const load=useCallback(async(cursor?:string|null)=>{setLoading(true);setError("");try{const result=await fetchAuditEventsByAdmin({limit:50,cursor:cursor??undefined});setEvents(old=>cursor?[...old,...result.items]:result.items);setNextCursor(result.nextCursor);}catch(e){setError(errorText(e));}finally{setLoading(false);}},[]);
+ const cachedAudit = getCachedPage<{ events: SerializedAuditEvent[]; nextCursor: string | null }>("admin:audit");
+ const [events,setEvents]=useState<SerializedAuditEvent[]>(() => cachedAudit?.events ?? []);
+ const [nextCursor,setNextCursor]=useState<string|null>(() => cachedAudit?.nextCursor ?? null);
+ const [error,setError]=useState("");
+ const [loading,setLoading]=useState(() => !cachedAudit);
+ const load=useCallback(async(cursor?:string|null)=>{
+  setLoading(true);
+  setError("");
+  try{
+   const result=await fetchAuditEventsByAdmin({limit:50,cursor:cursor??undefined});
+   setEvents(old=>{
+    const merged=cursor?[...old,...result.items]:result.items;
+    if(!cursor)setCachedPage("admin:audit",{events:merged,nextCursor:result.nextCursor});
+    return merged;
+   });
+   setNextCursor(result.nextCursor);
+  }catch(e){setError(errorText(e));}finally{setLoading(false);}
+ },[]);
  useEffect(()=>{void load();},[load]);
  return (
  <AppShell role="admin">
