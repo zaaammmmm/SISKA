@@ -365,21 +365,27 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
   const [rows,setRows]=useState<SerializedReport[]>(() => initialCached?.rows ?? []);
   const [cursor,setCursor]=useState<string|null>(() => initialCached?.next ?? null);
   const [next,setNext]=useState<string|null>(() => initialCached?.next ?? null);
+  const [hasLoaded,setHasLoaded]=useState(() => Boolean(initialCached));
   const [status,setStatus]=useState(""); const [query,setQuery]=useState(""); const [error,setError]=useState("");
   const [busy,setBusy]=useState(() => !initialCached);
   const [unreadReportIds,setUnreadReportIds]=useState<Set<string>>(()=>new Set(cachedUnread ?? []));
   const unreadSummary=useUnreadSummary();
-  const load=useCallback(async(reset=true)=>{
+  const load=useCallback(async(reset=true,background=false)=>{
     const cacheKey = `${admin ? "admin" : "user"}:reports:${status}`;
+    let hasCacheHit = false;
     if (reset) {
       const hit = getCachedPage<{ rows: SerializedReport[]; next: string | null }>(cacheKey);
       if (hit) {
+        hasCacheHit = true;
         setRows(hit.rows);
         setNext(hit.next);
         setCursor(hit.next);
+        setHasLoaded(true);
+      } else {
+        setHasLoaded(false);
       }
     }
-    setBusy(true);
+    if (!background || !hasCacheHit) setBusy(true);
     setError("");
     try{
       const result=await fetchReportsPage({limit:20,status:status ? status as ReportStatus : undefined,cursor:reset?undefined:cursor});
@@ -390,9 +396,10 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
       });
       setNext(result.nextCursor);
       setCursor(result.nextCursor);
+      setHasLoaded(true);
     }catch(e){setError(errorText(e));}finally{setBusy(false);}
   },[admin,status,cursor]);
-  useEffect(()=>{void load(true);},[status]);
+  useEffect(()=>{void load(true,true);},[status]);
   useEffect(()=>{
     if(!admin)return;
     let cancelled=false;
@@ -449,7 +456,7 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
         <button type="button" className="btn btn-outline btn-icon-sq" onClick={()=>void load(true)} disabled={busy} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={18} className={busy?"icon-spin":undefined} aria-hidden/></button>
       </div>
       {error&&<Alert>{error}</Alert>}
-      {busy && rows.length === 0 ? (
+      {busy && !hasLoaded ? (
         <TableSkeleton rows={5} />
       ) : (
         <ReportRows rows={filtered} admin={admin} filtering={!!(query||status)} unreadReportIds={unreadReportIds}/>
