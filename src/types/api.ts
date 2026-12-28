@@ -181,6 +181,7 @@ export interface SerializedConversation {
   type: 'report_admin';
   reporterId: string;
   reporterUid: string;
+  reporterDisplayName?: string | null;
   assignedAdminId: string | null;
   adminUid: string | null;
   reportId: string | null;

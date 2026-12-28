@@ -36,9 +36,11 @@ const normalizedBasePath = resolveBasePath();
 const trustedMysukaOrigins = resolveTrustedMysukaOrigins();
 const trustedMysukaOriginList = trustedMysukaOrigins.join(' ');
 
+const devScriptEval = process.env.NODE_ENV !== 'production' ? " 'unsafe-eval'" : '';
+
 const cspDirectives = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${trustedMysukaOriginList} https://apis.google.com`,
+  `script-src 'self' 'unsafe-inline'${devScriptEval} ${trustedMysukaOriginList} https://apis.google.com`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${trustedMysukaOriginList} https://res.cloudinary.com https://*.googleapis.com https://*.firebasestorage.app http://127.0.0.1:9199 http://localhost:9199`,
   "font-src 'self' data:",

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { collection, doc, onSnapshot, orderBy, query, where, type Unsubscribe } from "firebase/firestore";
+import { collection, onSnapshot, orderBy, query, where, type Unsubscribe } from "firebase/firestore";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Paperclip, RefreshCw, Send, Trash2 } from "lucide-react";
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, updateProfile } from "firebase/auth";
@@ -156,7 +156,7 @@ export function LiveNewReportPage() {
   const router = useRouter();
   const me = useCurrentUser();
   const [category,setCategory]=useState(""); const [incidentAt,setIncidentAt]=useState(""); const [location,setLocation]=useState(""); const [description,setDescription]=useState("");
-  const [files,setFiles]=useState<File[]>([]); const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [createdId,setCreatedId]=useState("");
+  const [files,setFiles]=useState<File[]>([]); const [busy,setBusy]=useState(false); const [uploadProgress,setUploadProgress]=useState(""); const [error,setError]=useState(""); const [createdId,setCreatedId]=useState("");
 
   useEffect(() => {
     if (!me.loading && !me.live) {
@@ -164,7 +164,50 @@ export function LiveNewReportPage() {
     }
   }, [me.loading, me.live, router]);
 
-  async function submit(e: React.FormEvent) { e.preventDefault(); setBusy(true); setError(""); try { const report=await submitNewReport({category,incidentAt:incidentAt?new Date(incidentAt).toISOString():null,location:location.trim()||null,description}); setCreatedId(report.id); for (const file of files) await uploadEvidenceMultipart(report.id,file); router.push(`/user/reports/${encodeURIComponent(report.id)}`); } catch(e) { setError(errorText(e)); } finally { setBusy(false); } }
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setUploadProgress("");
+    try {
+      const report = await submitNewReport({
+        category,
+        incidentAt: incidentAt ? new Date(incidentAt).toISOString() : null,
+        location: location.trim() || null,
+        description,
+      });
+      setCreatedId(report.id);
+      if (files.length > 0) {
+        let completed = 0;
+        const failedNames: string[] = [];
+        setUploadProgress(`Mengunggah bukti (0/${files.length})…`);
+        const CONCURRENCY = 3;
+        for (let i = 0; i < files.length; i += CONCURRENCY) {
+          const chunk = files.slice(i, i + CONCURRENCY);
+          const results = await Promise.allSettled(
+            chunk.map(async (file) => {
+              await uploadEvidenceMultipart(report.id, file);
+              completed += 1;
+              setUploadProgress(`Mengunggah bukti (${completed}/${files.length})…`);
+            }),
+          );
+          results.forEach((res, idx) => {
+            if (res.status === "rejected") failedNames.push(chunk[idx].name);
+          });
+        }
+        if (failedNames.length > 0) {
+          setError(`Sebagian bukti gagal diunggah (${failedNames.join(", ")}). Laporan tetap tersimpan; unggah ulang lewat halaman detail.`);
+          return;
+        }
+      }
+      router.push(`/user/reports/${encodeURIComponent(report.id)}`);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+      setUploadProgress("");
+    }
+  }
   function addFiles(list: FileList|null) { if(!list)return; const accepted=Array.from(list); const invalid=accepted.find(f=>!(["application/pdf","image/jpeg","image/png"].includes(f.type))||f.size>5*1024*1024); if(invalid){setError(`${invalid.name}: format harus PDF/JPG/PNG dan ukuran maksimal 5 MiB.`);return;} setFiles(old=>[...old,...accepted]); }
   return (
     <AppShell role="user">
@@ -223,7 +266,7 @@ export function LiveNewReportPage() {
         {error && <Alert>{error}</Alert>}
         {createdId && <p className="status-msg" role="status" style={{marginTop:20}}>Laporan {createdId} sudah tersimpan. Jika unggah bukti gagal, buka detail laporan untuk memeriksa bukti yang berhasil dikirim.</p>}
         <div className="actions">
-          <button className="btn btn-primary" disabled={busy||!!createdId}>{busy?"Mengirim…":createdId?"Laporan sudah dibuat":"Kirim laporan"}</button>
+          <button className="btn btn-primary" disabled={busy||!!createdId}>{uploadProgress||(busy?"Mengirim…":createdId?"Laporan sudah dibuat":"Kirim laporan")}</button>
           {createdId && <Link className="btn btn-outline" href={`/user/reports/${encodeURIComponent(createdId)}`}>Buka laporan {createdId}</Link>}
           <Link href="/user" className="btn btn-outline">Batal</Link>
         </div>
@@ -438,6 +481,13 @@ function ConversationChat({admin}:{admin:boolean}) {
   if(seq!==convFetchSeqRef.current)return;
   const items=result.items;
   setConversations(items);
+  if(admin){
+   const nextNames:Record<string,string>={};
+   for(const item of items){
+    if(item.reporterId&&item.reporterDisplayName)nextNames[item.reporterId]=item.reporterDisplayName;
+   }
+   if(Object.keys(nextNames).length>0)setReporterNames(old=>({...old,...nextNames}));
+  }
   const nextUnread:Record<string,number>={};
   for(const item of items){
    if(item.id!==activeRef.current&&(item.unreadCount??0)>0)nextUnread[item.id]=item.unreadCount;
@@ -521,36 +571,6 @@ function ConversationChat({admin}:{admin:boolean}) {
    stop();
   };
  },[admin,loadConversationsFromApi]);
-
- // Nama reporter dipantau terpisah agar perubahan nama profil ikut muncul tanpa refresh.
- const reporterIdsKey=useMemo(()=>JSON.stringify(Array.from(new Set(conversations.map(item=>item.reporterId).filter(Boolean))).sort()),[conversations]);
- useEffect(()=>{
-  // Hanya admin yang perlu membaca profil reporter lain; reporter tidak perlu listener profil tambahan.
-  const firestore = db;
-  if(!admin || !firestore || !auth?.currentUser) return;
-  const reporterIds=JSON.parse(reporterIdsKey) as string[];
-  if(!reporterIds.length) return;
-
-  const unsubscribers=reporterIds.map(reporterId => onSnapshot(doc(firestore, "users", reporterId), snapshot => {
-    const data=snapshot.data();
-    const chatAlias=typeof data?.chatAlias==="string" ? data.chatAlias.trim() : "";
-    const displayName=typeof data?.displayName==="string" ? data.displayName.trim() : "";
-    setReporterNames(old => ({ ...old, [reporterId]: chatAlias || displayName || "Pengguna SISKA" }));
-  }, listenerError => {
-    if(!auth?.currentUser) return;
-    console.error(`[SISKA CHAT] Reporter profile listener (${reporterId}):`, listenerError);
-    setReporterNames(old => ({ ...old, [reporterId]: old[reporterId] || "Pengguna SISKA" }));
-  }));
-
-  const stop=()=>unsubscribers.splice(0).forEach(unsubscribe=>unsubscribe());
-  window.addEventListener("siska:before-logout",stop);
-  window.addEventListener("siska:session-revoked",stop);
-  return ()=>{
-   window.removeEventListener("siska:before-logout",stop);
-   window.removeEventListener("siska:session-revoked",stop);
-   stop();
-  };
- },[admin,reporterIdsKey]);
 
  // Pesan percakapan aktif: ambil isi terdekripsi dari API backend terlebih dahulu,
  // lalu gunakan snapshot Firestore sebagai pemicu pembaruan inkremental via cursor.

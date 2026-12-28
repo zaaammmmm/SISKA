@@ -204,8 +204,28 @@ export async function listConversations(
     b.updatedAt.localeCompare(a.updatedAt),
   );
 
+  const uniqueReporterIds = Array.from(
+    new Set(sorted.map((c) => c.reporterId).filter(Boolean)),
+  );
+  const reporterNames = new Map<string, string>();
+  await Promise.all(
+    uniqueReporterIds.map(async (uid) => {
+      try {
+        const snap = await db.collection('users').doc(uid).get();
+        if (!snap.exists) return;
+        const d = snap.data() ?? {};
+        const chatAlias = typeof d.chatAlias === 'string' ? d.chatAlias.trim() : '';
+        const displayName = typeof d.displayName === 'string' ? d.displayName.trim() : '';
+        reporterNames.set(uid, chatAlias || displayName || 'Pengguna SISKA');
+      } catch {
+        // Abaikan jika gagal membaca nama profil
+      }
+    }),
+  );
+
   const items = await Promise.all(sorted.map(async (conversation) => ({
     ...conversation,
+    reporterDisplayName: reporterNames.get(conversation.reporterId) ?? 'Pengguna SISKA',
     unreadCount: await getUnreadMessageCount(conversation.id, authorized.uid, conversation.lastMessageAt),
   })));
   return { items, nextCursor: null };

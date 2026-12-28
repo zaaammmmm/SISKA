@@ -8,6 +8,7 @@ import {
 import {
   RATE_LIMIT_POLICIES,
   enforceRateLimit,
+  resolveClientIpKey,
 } from '@/server/rate-limit/limiter';
 import { recordAuditEvent } from '@/server/services/audit.service';
 import { resolveMysukaSsoConfig } from '@/server/sso/config';
@@ -15,12 +16,6 @@ import { recordBackchannelLogoutJti } from '@/server/sso/jti-replay.service';
 import { verifyMysukaBackchannelLogoutJwt } from '@/server/sso/jwt-verifier';
 import { revokeMysukaSessionsBySubject } from '@/server/sso/session.service';
 import type { BackchannelLogoutResponse } from '@/types/api';
-
-function resolveClientIpKey(request: Request): string {
-  const xff = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  const xRealIp = request.headers.get('x-real-ip')?.trim();
-  return xff || xRealIp || 'unknown';
-}
 
 function readTokenFieldFromObject(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {

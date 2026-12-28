@@ -69,15 +69,28 @@ function formatReportId(date: Date, serial: number): string {
 }
 
 async function generateUniqueReportId(db: ReturnType<typeof getAdminDb>, date: Date): Promise<string> {
-  for (let serial = 1; serial <= 99; serial += 1) {
-    const candidate = formatReportId(date, serial);
-    const snapshot = await db.collection('reports').doc(candidate).get();
-    if (!snapshot.exists) {
-      return candidate;
-    }
-  }
+  const year = String(date.getFullYear() % 100).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const counterRef = db.collection('counters').doc(`report_seq_${year}${month}${day}`);
 
-  throw new Error('Tidak dapat membuat ID laporan unik hari ini.');
+  return db.runTransaction(async (tx) => {
+    const counterSnap = await tx.get(counterRef);
+    const currentSeq = counterSnap.exists ? Number(counterSnap.get('seq') ?? 0) : 0;
+    let nextSeq = Number.isFinite(currentSeq) && currentSeq >= 0 ? currentSeq + 1 : 1;
+
+    while (nextSeq <= 99) {
+      const candidate = formatReportId(date, nextSeq);
+      const existingSnap = await tx.get(db.collection('reports').doc(candidate));
+      if (!existingSnap.exists) {
+        tx.set(counterRef, { seq: nextSeq, updatedAt: date }, { merge: true });
+        return candidate;
+      }
+      nextSeq += 1;
+    }
+
+    throw new Error('Tidak dapat membuat ID laporan unik hari ini.');
+  });
 }
 
 function hasOwnField(obj: object, key: string): boolean {

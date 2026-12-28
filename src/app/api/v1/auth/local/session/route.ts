@@ -14,6 +14,7 @@ import {
 import {
   RATE_LIMIT_POLICIES,
   enforceRateLimit,
+  resolveClientIpKey,
 } from '@/server/rate-limit/limiter';
 import { recordAuditEvent } from '@/server/services/audit.service';
 import { serializeUserDoc } from '@/server/services/profile.service';
@@ -27,12 +28,6 @@ import {
 } from '@/server/sso/session.service';
 import type { SessionInfoResponse } from '@/types/api';
 import type { UserDocument } from '@/types/domain';
-
-function resolveClientIpKey(request: Request): string {
-  const xff = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  const xRealIp = request.headers.get('x-real-ip')?.trim();
-  return xff || xRealIp || 'unknown';
-}
 
 // POST /api/v1/auth/local/session
 export async function POST(request: NextRequest) {

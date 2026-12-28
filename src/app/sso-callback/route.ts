@@ -4,6 +4,7 @@ import { ApiError, resolveRequestId } from '@/server/errors/api-error';
 import {
   RATE_LIMIT_POLICIES,
   enforceRateLimit,
+  resolveClientIpKey,
 } from '@/server/rate-limit/limiter';
 import { recordAuditEvent } from '@/server/services/audit.service';
 import {
@@ -27,12 +28,6 @@ import {
   consumeSsoTransaction,
   validateInternalReturnTo,
 } from '@/server/sso/transaction.service';
-
-function resolveClientIpKey(request: Request): string {
-  const xff = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  const xRealIp = request.headers.get('x-real-ip')?.trim();
-  return xff || xRealIp || 'unknown';
-}
 
 function resolveAllowedRedirectOrigin(
   request: Request,

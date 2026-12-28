@@ -85,6 +85,15 @@ export function clearInMemoryRateLimitBuckets(): void {
   buckets.clear();
 }
 
+// Prioritaskan header proxy platform terpercaya sebelum x-forwarded-for agar tidak mudah di-spoof
+export function resolveClientIpKey(request: Request): string {
+  const vercelIp = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim();
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  const xRealIp = request.headers.get('x-real-ip')?.trim();
+  const xff = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return vercelIp || cfIp || xRealIp || xff || 'unknown';
+}
+
 function pruneExpiredBuckets(now: number, maxWindowMs: number): void {
   if (buckets.size <= MAX_IN_MEMORY_BUCKETS) return;
   const cutoff = now - maxWindowMs;

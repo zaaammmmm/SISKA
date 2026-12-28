@@ -266,7 +266,12 @@ test('Frontend wiring: modal fokus Varian B, reminder dismissible per sesi login
     new URL('../../components/live-pages.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(livePagesSrc, /chatAlias \|\| displayName \|\| "Pengguna SISKA"/);
+  const convServiceSrc = readFileSync(
+    new URL('../../server/services/conversation.service.ts', import.meta.url),
+    'utf8',
+  );
+  assert.match(convServiceSrc, /chatAlias \|\| displayName \|\| 'Pengguna SISKA'/);
+  assert.match(livePagesSrc, /item\.reporterDisplayName/);
   assert.match(livePagesSrc, /Nama samaran chat/);
   assert.match(livePagesSrc, /saveMyChatAlias/);
   assert.match(livePagesSrc, /applyUpdatedUserProfile/);

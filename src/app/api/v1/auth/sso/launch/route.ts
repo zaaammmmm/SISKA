@@ -3,15 +3,10 @@ import { resolveRequestId, toErrorResponse } from '@/server/errors/api-error';
 import {
   RATE_LIMIT_POLICIES,
   enforceRateLimit,
+  resolveClientIpKey,
 } from '@/server/rate-limit/limiter';
 import { appendTransactionCookie } from '@/server/sso/session.service';
 import { createSsoTransaction } from '@/server/sso/transaction.service';
-
-function resolveClientIpKey(request: Request): string {
-  const xff = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  const xRealIp = request.headers.get('x-real-ip')?.trim();
-  return xff || xRealIp || 'unknown';
-}
 
 // GET /api/v1/auth/sso/launch
 export async function GET(request: NextRequest) {
