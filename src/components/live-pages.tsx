@@ -57,6 +57,16 @@ function TableSkeleton({ rows = 5 }: { rows?: number }) {
     </div>
   );
 }
+function ChatMessagesSkeleton() {
+  return (
+    <div aria-busy="true" role="status" aria-label="Memuat pesan percakapan" style={{ display: "grid", gap: 12, padding: "4px 0" }}>
+      <div className="skeleton" style={{ height: 54, width: "68%", borderRadius: 14 }} />
+      <div className="skeleton" style={{ height: 48, width: "58%", borderRadius: 14, justifySelf: "end" }} />
+      <div className="skeleton" style={{ height: 64, width: "74%", borderRadius: 14 }} />
+      <span className="sr-only">Memuat pesan percakapan…</span>
+    </div>
+  );
+}
 function ReportRows({ rows, admin = false, filtering = false, unreadReportIds }: { rows: SerializedReport[]; admin?: boolean; filtering?: boolean; unreadReportIds?: ReadonlySet<string> }) {
   const router = useRouter();
   if (!rows.length) {
@@ -874,8 +884,10 @@ function ConversationChat({admin}:{admin:boolean}) {
   el.style.height=`${Math.min(el.scrollHeight,140)}px`;
  },[text]);
 
+ const isLoadingMessages=loading||(Boolean(active)&&messagesConv!==active&&!error);
+
  return <AppShell role={admin?"admin":"user"}>
-  <Head title={admin?"Chat pengguna":"Chat dengan Admin"} subtitle="Pesan baru muncul otomatis. Tidak perlu memuat ulang halaman." action={!admin?<button className="btn btn-primary" disabled={busy||loading} onClick={()=>void start()}>{conversations.some(item=>item.status==="open")?"Buka percakapan":"Percakapan baru"}</button>:undefined}/>
+  <Head title={admin?"Chat pengguna":"Chat dengan Admin"} subtitle="Pesan baru muncul otomatis. Tidak perlu memuat ulang halaman." action={!admin?<button className="btn btn-primary" disabled={busy||loading} onClick={()=>void start()}>{loading?"Memuat…":conversations.some(item=>item.status==="open")?"Buka percakapan":"Percakapan baru"}</button>:undefined}/>
   {error&&<Alert>{error}</Alert>}{notice&&<p className="status-msg" role="status">{notice}</p>}
   <div className={`chat${admin?(mobilePane==="list"?" mobile-list":" mobile-chat"):" ai-chat"}`}>
    {admin&&<aside className="chat-list" aria-label="Daftar percakapan"><div className="chat-list-head"><h3>Percakapan</h3></div>
@@ -891,27 +903,39 @@ function ConversationChat({admin}:{admin:boolean}) {
      </div>;
     })}
     {!loading&&!conversations.length&&<p className="help">Belum ada percakapan masuk.</p>}
-    {loading&&!conversations.length&&<p className="status-msg" role="status">Memuat percakapan…</p>}
+    {loading&&!conversations.length&&(
+     <div aria-busy="true" role="status" aria-label="Memuat percakapan" style={{ display: "grid", gap: 10, padding: "8px 0" }}>
+      <div className="skeleton" style={{ height: 60, width: "100%", borderRadius: 10 }} />
+      <div className="skeleton" style={{ height: 60, width: "100%", borderRadius: 10 }} />
+      <div className="skeleton" style={{ height: 60, width: "100%", borderRadius: 10 }} />
+     </div>
+    )}
    </aside>}
    <section className="chat-pane">
     <div className="chat-head">
      {admin&&<button type="button" className="chat-back" onClick={()=>setMobilePane("list")} aria-label="Kembali ke daftar percakapan"><ArrowLeft size={16} aria-hidden/><span>Percakapan</span></button>}
-     <b>{current?(admin?reporterName:"Chat dengan Admin"):"Percakapan SISKA"}</b>
+     <b>{loading?"Memuat percakapan…":current?(admin?reporterName:"Chat dengan Admin"):"Percakapan SISKA"}</b>
      <div className="row">
       {admin&&current&&<button className="btn btn-outline btn-sm" disabled={statusBusy} onClick={()=>void toggleStatus()}>{current.status==="open"?"Tutup percakapan":"Buka kembali"}</button>}
      </div>
     </div>
     <div className="chat-body" role="log" aria-live="polite" aria-label="Pesan" ref={bodyRef}>
-     {messages.map(message=>{
-      const isReporter=message.senderUid===current?.reporterId;
-      const isMine=message.senderUid===currentUid;
-      const author=isReporter?(admin?reporterName:"Anda"):"Admin SISKA";
-      return <Fragment key={message.id}>
-       {unreadMarker?.firstId===message.id&&<div className="unread-divider" role="separator" aria-label={`${unreadMarker.count} pesan belum terbaca`}><span>{unreadMarker.count} pesan belum terbaca</span></div>}
-       <div className={`bubble ${isMine?"me":"them"}`}><div className="who">{author}<span>{dateText(message.createdAt)}</span></div><div>{message.body}</div>{message.attachmentPath&&<div style={{marginTop:8}}><button type="button" className="btn btn-outline btn-sm" onClick={()=>void openMessageAttachment(message.id)}>Lihat / Unduh Lampiran</button></div>}</div>
-      </Fragment>;
-     })}
-     {!messages.length&&<p className="help">{current?"Belum ada pesan. Mulai percakapan dengan mengirim pesan.":admin?"Pilih percakapan untuk melihat pesan.":"Belum ada percakapan. Pilih Percakapan baru untuk menulis ke petugas."}</p>}
+     {isLoadingMessages ? (
+      <ChatMessagesSkeleton />
+     ) : (
+      <>
+       {messages.map(message=>{
+        const isReporter=message.senderUid===current?.reporterId;
+        const isMine=message.senderUid===currentUid;
+        const author=isReporter?(admin?reporterName:"Anda"):"Admin SISKA";
+        return <Fragment key={message.id}>
+         {unreadMarker?.firstId===message.id&&<div className="unread-divider" role="separator" aria-label={`${unreadMarker.count} pesan belum terbaca`}><span>{unreadMarker.count} pesan belum terbaca</span></div>}
+         <div className={`bubble ${isMine?"me":"them"}`}><div className="who">{author}<span>{dateText(message.createdAt)}</span></div><div>{message.body}</div>{message.attachmentPath&&<div style={{marginTop:8}}><button type="button" className="btn btn-outline btn-sm" onClick={()=>void openMessageAttachment(message.id)}>Lihat / Unduh Lampiran</button></div>}</div>
+        </Fragment>;
+       })}
+       {!messages.length&&<p className="help">{current?"Belum ada pesan. Mulai percakapan dengan mengirim pesan.":admin?"Pilih percakapan untuk melihat pesan.":"Belum ada percakapan. Pilih Percakapan baru untuk menulis ke petugas."}</p>}
+      </>
+     )}
     </div>
     <form className="compose" onSubmit={send}>
      {chatFile&&<div className="row" style={{marginBottom:8,fontSize:12}}><span>Lampiran: <b>{chatFile.name}</b> ({(chatFile.size/1024).toFixed(0)} KB)</span><button type="button" className="link-teal" onClick={()=>setChatFile(null)}>Hapus</button></div>}
