@@ -21,7 +21,7 @@ interface ReportEvidenceRouteParams {
 // POST /api/v1/reports/[id]/evidence
 export const POST = withAuthenticatedRoute<ReportEvidenceRouteParams>(
   async ({ request, requestId, caller, params }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.UPLOAD_EVIDENCE);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.UPLOAD_EVIDENCE);
     const reportId = validateResourceId(params.id, 'reportId');
     const contentTypeHeader = request.headers.get('content-type') || '';
 

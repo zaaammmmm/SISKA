@@ -258,7 +258,10 @@ test('T7.1: Middleware melindungi rute privat, menonaktifkan /register saat flag
   assert.match(dashboardSrc, /export const dynamic = ['"]force-dynamic['"]/);
   assert.match(dashboardSrc, /verifySiskaSessionToken/);
   assert.match(dashboardSrc, /ensureCentralSessionActive/);
-  assert.match(dashboardSrc, /redirect\(\s*`\/api\/v1\/auth\/sso\/launch\?return_to=/);
+  assert.match(
+    dashboardSrc,
+    /redirect\(\s*resolveCanonicalOrigin\(\)\s*\?\s*buildSsoLaunchHref\(returnTo\)\s*:\s*`\/api\/v1\/auth\/sso\/launch\?return_to=/,
+  );
   assert.match(dashboardSrc, /let redirectReason = ['"]session_expired['"]/);
   assert.match(
     dashboardSrc,

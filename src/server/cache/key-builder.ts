@@ -38,6 +38,10 @@ export const redisKeys = {
     return `${resolveRedisKeyPrefix()}:cache:reports:summary:admin`;
   },
 
+  reportsListAll(): string {
+    return `${resolveRedisKeyPrefix()}:cache:reports:list:all`;
+  },
+
   unreadNotificationCount(uid: string): string {
     return `${resolveRedisKeyPrefix()}:cache:notif:unread:${uid}`;
   },

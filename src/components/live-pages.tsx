@@ -38,6 +38,25 @@ const errorText = (e: unknown) => e instanceof SiskaApiClientError ? e.message :
 function Head({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) { return <div className="page-head"><div><h1>{title}</h1><p>{subtitle}</p></div>{action}</div>; }
 function Alert({ children }: { children: React.ReactNode }) { return <p className="alert" role="alert">{children}</p>; }
 function StatusLabel({ status }: { status: ReportStatus }) { return <span className={`pill ${STATUS_CLASS[status]}`}>{STATUS[status]}</span>; }
+function StatsSkeleton() {
+  return (
+    <div className="loading-stats-grid" aria-busy="true" role="status" aria-label="Memuat ringkasan">
+      {Array.from({ length: 6 }).map((_, index) => (
+        <div key={index} className={`skeleton loading-stat ${index === 0 ? "featured" : ""}`} />
+      ))}
+    </div>
+  );
+}
+function TableSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div className="card skeleton-card-table" aria-busy="true" role="status" aria-label="Memuat daftar">
+      <div className="skeleton skeleton-table-head" />
+      {Array.from({ length: rows }).map((_, index) => (
+        <div key={index} className="skeleton skeleton-table-row" />
+      ))}
+    </div>
+  );
+}
 function ReportRows({ rows, admin = false, filtering = false, unreadReportIds }: { rows: SerializedReport[]; admin?: boolean; filtering?: boolean; unreadReportIds?: ReadonlySet<string> }) {
   const router = useRouter();
   if (!rows.length) {
@@ -106,7 +125,9 @@ export function LiveUserDashboard() {
     <AppShell role="user">
       <Head title="Dashboard" subtitle="Ringkasan laporan dan akses layanan SISKA." action={<Link className="btn btn-primary" href="/user/new-report">Buat laporan</Link>}/>
       {error && <Alert>{error}</Alert>}
-      <div className="stats">{stats.map(x => <div className={`stat ${x.value === 0 ? "zero" : ""}`} key={x.label}><div className="stat-top">{x.label}</div><div className="stat-num">{x.value}</div></div>)}</div>
+      {loading && !summary ? <StatsSkeleton /> : (
+        <div className="stats">{stats.map(x => <div className={`stat ${x.value === 0 ? "zero" : ""}`} key={x.label}><div className="stat-top">{x.label}</div><div className="stat-num">{x.value}</div></div>)}</div>
+      )}
       <div className="section-head">
         <h2>Laporan terbaru</h2>
         <span className="row">
@@ -114,7 +135,7 @@ export function LiveUserDashboard() {
           <Link href="/user/reports" className="link-teal">Lihat semua</Link>
         </span>
       </div>
-      {loading ? <p className="loading" role="status">Memuat laporan…</p> : <ReportRows rows={rows}/>}
+      {loading && !summary ? <TableSkeleton rows={3} /> : <ReportRows rows={rows}/>}
       <div className="help-grid">
         <section className="help-card">
           <h3>Ingin bicara dengan petugas?</h3>
@@ -215,7 +236,7 @@ export function LiveNewReportPage() {
 export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [rows,setRows]=useState<SerializedReport[]>([]); const [cursor,setCursor]=useState<string|null>(null); const [next,setNext]=useState<string|null>(null); const [status,setStatus]=useState(""); const [query,setQuery]=useState(""); const [error,setError]=useState(""); const [busy,setBusy]=useState(false);
+  const [rows,setRows]=useState<SerializedReport[]>([]); const [cursor,setCursor]=useState<string|null>(null); const [next,setNext]=useState<string|null>(null); const [status,setStatus]=useState(""); const [query,setQuery]=useState(""); const [error,setError]=useState(""); const [busy,setBusy]=useState(true);
   const [unreadReportIds,setUnreadReportIds]=useState<Set<string>>(()=>new Set());
   const load=useCallback(async(reset=true)=>{setBusy(true);setError("");try{const result=await fetchReportsPage({limit:20,status:status ? status as ReportStatus : undefined,cursor:reset?undefined:cursor});setRows(old=>reset?result.items:[...old,...result.items]);setNext(result.nextCursor);setCursor(result.nextCursor);}catch(e){setError(errorText(e));}finally{setBusy(false);}},[status,cursor]);
   useEffect(()=>{void load(true);},[status]);
@@ -225,16 +246,12 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
     const refreshUnreadReports=async()=>{
       try{
         const unreadIds=new Set<string>();
-        let cursor:string|undefined;
-        do{
-          const page=await fetchNotifications({unreadOnly:true,limit:50,cursor});
-          for(const notification of page.items){
-            if(notification.type==="new_report_submitted" && notification.targetType==="report" && notification.targetId){
-              unreadIds.add(notification.targetId);
-            }
+        const page=await fetchNotifications({unreadOnly:true,limit:50,background:true});
+        for(const notification of page.items){
+          if(notification.type==="new_report_submitted" && notification.targetType==="report" && notification.targetId){
+            unreadIds.add(notification.targetId);
           }
-          cursor=page.nextCursor??undefined;
-        }while(cursor);
+        }
         if(!cancelled)setUnreadReportIds(unreadIds);
       }catch{
         // Penanda belum dibuka bersifat informatif; kegagalan notifikasi tidak menghalangi daftar laporan.
@@ -276,9 +293,12 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
         <button type="button" className="btn btn-outline btn-icon-sq" onClick={()=>void load(true)} disabled={busy} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={18} className={busy?"icon-spin":undefined} aria-hidden/></button>
       </div>
       {error&&<Alert>{error}</Alert>}
-      {busy&&<p className="loading" role="status">Memuat…</p>}
-      <ReportRows rows={filtered} admin={admin} filtering={!!(query||status)} unreadReportIds={unreadReportIds}/>
-      {next&&<div className="more-row"><button className="btn btn-outline" disabled={busy} onClick={()=>void load(false)}>Muat laporan berikutnya</button></div>}
+      {busy && rows.length === 0 ? (
+        <TableSkeleton rows={5} />
+      ) : (
+        <ReportRows rows={filtered} admin={admin} filtering={!!(query||status)} unreadReportIds={unreadReportIds}/>
+      )}
+      {next&&<div className="more-row"><button className="btn btn-outline" disabled={busy} onClick={()=>void load(false)}>{busy ? "Memuat…" : "Muat laporan berikutnya"}</button></div>}
     </AppShell>
   );
 }
@@ -460,19 +480,20 @@ function ConversationChat({admin}:{admin:boolean}) {
   async function subscribe(){
    if(!auth||!db){setError("Firebase belum dikonfigurasi. Periksa environment Firebase.");setLoading(false);return;}
    try{
+    // Jalankan muat daftar percakapan via cookie sesi paralel dengan bridge Firebase Auth.
+    const listPromise=loadConversationsFromApi(true);
     await ensureFirebaseBridgeAuth();
     if(cancelled)return;
     await auth.authStateReady();
     const user=auth.currentUser;
     if(!user) throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
-    const tokenResult=await user.getIdTokenResult(true);
+    const tokenResult=await user.getIdTokenResult(false);
     if(cancelled)return;
     if(admin && tokenResult.claims.role!=="admin"){
      throw new Error("Akun ini belum memiliki Firebase Custom Claims role='admin'. Pastikan backend memasang claim admin, lalu login ulang.");
     }
     setCurrentUid(user.uid);
-    // Ambil daftar percakapan yang sudah didekripsi dari backend sebelum menampilkan ke user.
-    await loadConversationsFromApi(true);
+    await listPromise;
     if(cancelled)return;
 
     if(admin){
@@ -532,38 +553,52 @@ function ConversationChat({admin}:{admin:boolean}) {
  },[admin,reporterIdsKey]);
 
  // Pesan percakapan aktif: ambil isi terdekripsi dari API backend terlebih dahulu,
- // lalu gunakan snapshot Firestore hanya sebagai pemicu pembaruan realtime.
+ // lalu gunakan snapshot Firestore sebagai pemicu pembaruan inkremental via cursor.
  useEffect(()=>{
   if(!db||!active){setMessages([]);setMessagesConv("");return;}
   let cancelled=false;
   let loadedIdsSig:string|null=null;
   let latestSnapshotSig:string|null=null;
+  let lastLoadedId:string|null=null;
   setMessages([]);setMessagesConv("");
 
-  const fetchAllFromApi=async(conversationId:string,seq:number,background=false)=>{
-   const all:SerializedMessage[]=[];
-   let cursor:string|null=null;
+  const fetchPagesFromApi=async(conversationId:string,seq:number,startCursor:string|null,background=false)=>{
+   const collected:SerializedMessage[]=[];
+   let cursor:string|null=startCursor;
    for(let page=0;page<50;page+=1){
     const result=await fetchConversationMessages(conversationId,{limit:100,cursor,background});
     if(cancelled||seq!==msgFetchSeqRef.current)return null;
-    all.push(...result.items);
+    collected.push(...result.items);
     if(!result.nextCursor)break;
     cursor=result.nextCursor;
    }
-   return all;
+   return collected;
   };
 
-  const loadMessagesFromApi=async(background=false)=>{
+  const loadMessagesFromApi=async(background=false,incremental=false)=>{
    const seq=++msgFetchSeqRef.current;
    try{
-    const items=await fetchAllFromApi(active,seq,background);
+    const startCursor=incremental ? lastLoadedId : null;
+    const items=await fetchPagesFromApi(active,seq,startCursor,background);
     if(!items||cancelled||seq!==msgFetchSeqRef.current)return;
-    loadedIdsSig=items.map(item=>item.id).join(",");
-    setMessages(items);
+    if(incremental && startCursor){
+     if(items.length>0){
+      setMessages(old=>{
+       const seen=new Set(old.map(m=>m.id));
+       const merged=[...old,...items.filter(m=>!seen.has(m.id))];
+       loadedIdsSig=merged.map(m=>m.id).join(",");
+       lastLoadedId=merged[merged.length-1]?.id??lastLoadedId;
+       return merged;
+      });
+     }
+    }else{
+     loadedIdsSig=items.map(item=>item.id).join(",");
+     lastLoadedId=items[items.length-1]?.id??null;
+     setMessages(items);
+    }
     setMessagesConv(active);
-    // Jika ada pesan masuk saat request pertama berjalan, tarik pembaruan tanpa memperpanjang idle timer.
     if(latestSnapshotSig!==null&&latestSnapshotSig!==loadedIdsSig){
-     void loadMessagesFromApi(true);
+     void loadMessagesFromApi(true,Boolean(lastLoadedId));
     }
    }catch(cause){
     if(!cancelled&&auth?.currentUser){
@@ -573,14 +608,15 @@ function ConversationChat({admin}:{admin:boolean}) {
    }
   };
 
-  void loadMessagesFromApi(false);
+  void loadMessagesFromApi(false,false);
 
   const messagesQuery=query(collection(db,"conversations",active,"messages"),orderBy("createdAt","asc"));
   const unsubscribe=onSnapshot(messagesQuery,snapshot=>{
    const sig=snapshot.docs.map(item=>item.id).join(",");
    latestSnapshotSig=sig;
    if(loadedIdsSig!==null&&sig!==loadedIdsSig){
-    void loadMessagesFromApi(true);
+    const isAppend=loadedIdsSig===""||sig.startsWith(`${loadedIdsSig},`);
+    void loadMessagesFromApi(true,isAppend && Boolean(lastLoadedId));
    }
   },listenerError=>{
    if(!auth?.currentUser)return;
@@ -860,6 +896,7 @@ export function LiveUserAiPage(){return <AppShell role="user"><Head title="SISKA
 export function LiveAdminDashboard(){
   const [summary,setSummary]=useState<ReportsSummaryResult|null>(null);
   const [rows,setRows]=useState<SerializedReport[]>([]);
+  const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [title,setTitle]=useState("Pembaruan SISKA");
@@ -871,6 +908,7 @@ export function LiveAdminDashboard(){
   const [history,setHistory]=useState<Array<{title:string;body:string;targetType:"none"|"report"|"conversation"|"education";targetRole:"reporter"|"all";sentAt:string;}>>([]);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       setError("");
       const [s, r] = await Promise.all([fetchReportsSummary(), fetchReportsPage({ limit: 8 })]);
@@ -878,6 +916,8 @@ export function LiveAdminDashboard(){
       setRows(r.items);
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -921,9 +961,11 @@ export function LiveAdminDashboard(){
       <Head title="Dashboard" subtitle="Ringkasan laporan dari backend SISKA."/>
       {error&&<Alert>{error}</Alert>}
       {notice&&<p className="status-msg" role="status">{notice}</p>}
-      <div className="stats">{[{label:"Total laporan",value:summary?.total??0},...Object.entries(STATUS).map(([k,v])=>({label:v,value:summary?.byStatus[k as ReportStatus]??0}))].map(s=><div className={`stat ${s.value===0?"zero":""}`} key={s.label}><div className="stat-top">{s.label}</div><div className="stat-num">{s.value}</div></div>)}</div>
+      {loading && !summary ? <StatsSkeleton /> : (
+        <div className="stats">{[{label:"Total laporan",value:summary?.total??0},...Object.entries(STATUS).map(([k,v])=>({label:v,value:summary?.byStatus[k as ReportStatus]??0}))].map(s=><div className={`stat ${s.value===0?"zero":""}`} key={s.label}><div className="stat-top">{s.label}</div><div className="stat-num">{s.value}</div></div>)}</div>
+      )}
       <div className="section-head"><h2>Laporan terbaru</h2><Link href="/admin/reports" className="link-teal">Kelola semua laporan</Link></div>
-      <ReportRows rows={rows} admin/>
+      {loading && !summary ? <TableSkeleton rows={5} /> : <ReportRows rows={rows} admin/>}
 
       <div className="two-col" style={{marginTop:48}}>
         <form className="card" onSubmit={submitBroadcast}>
@@ -1208,14 +1250,14 @@ const AUDIT_TARGET_LABELS: Record<string, string> = {
 };
 
 export function LiveAdminAuditPage(){
- const [events,setEvents]=useState<SerializedAuditEvent[]>([]);const [error,setError]=useState("");const [loading,setLoading]=useState(false);
- const load=useCallback(async()=>{setLoading(true);setError("");try{const result=await fetchAuditEventsByAdmin({limit:50});setEvents(result.items);}catch(e){setError(errorText(e));}finally{setLoading(false);}},[]);
+ const [events,setEvents]=useState<SerializedAuditEvent[]>([]);const [nextCursor,setNextCursor]=useState<string|null>(null);const [error,setError]=useState("");const [loading,setLoading]=useState(true);
+ const load=useCallback(async(cursor?:string|null)=>{setLoading(true);setError("");try{const result=await fetchAuditEventsByAdmin({limit:50,cursor:cursor??undefined});setEvents(old=>cursor?[...old,...result.items]:result.items);setNextCursor(result.nextCursor);}catch(e){setError(errorText(e));}finally{setLoading(false);}},[]);
  useEffect(()=>{void load();},[load]);
  return (
  <AppShell role="admin">
   <Head title="Log audit" subtitle="Catatan ringkas aktivitas sistem untuk akuntabilitas. Pengenal sensitif disamarkan." action={<button type="button" className="btn btn-outline btn-icon-sq" disabled={loading} onClick={()=>void load()} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={18} className={loading?"icon-spin":undefined} aria-hidden/></button>}/>
   {error&&<Alert>{error}</Alert>}
-  {loading&&!events.length&&<p className="loading" role="status">Memuat log audit…</p>}
+  {loading&&!events.length&&<TableSkeleton rows={5}/>}
   {!loading&&!events.length&&<div className="empty"><h3>Belum ada aktivitas</h3><p>Tindakan petugas dan sistem akan tercatat di sini.</p></div>}
   {events.length>0&&<div className="table-wrap"><table className="audit-table"><thead><tr><th scope="col">Waktu</th><th scope="col">Aksi</th><th scope="col">Aktor</th><th scope="col">Target</th><th scope="col">ID Permintaan</th></tr></thead><tbody>{events.map(event=>(
    <tr key={event.id}>
@@ -1226,15 +1268,29 @@ export function LiveAdminAuditPage(){
     <td data-label="ID Permintaan"><code className="audit-code">{event.requestId}</code></td>
    </tr>
   ))}</tbody></table></div>}
+  {nextCursor&&<div className="more-row"><button type="button" className="btn btn-outline" disabled={loading} onClick={()=>void load(nextCursor)}>{loading?"Memuat…":"Muat log berikutnya"}</button></div>}
  </AppShell>
  );
 }
 
 export function LiveProfilePage(){
  const sessionUser=useCurrentUser();
- const [name,setName]=useState("");const [email,setEmail]=useState("");const [role,setRole]=useState("");const [photoUrl,setPhotoUrl]=useState<string|null>(null);const [authSource,setAuthSource]=useState<"mysuka"|"local"|null>(null);const [nimNip,setNimNip]=useState<string|null>(null);const [faculty,setFaculty]=useState<string|null>(null);const [department,setDepartment]=useState<string|null>(null);const [avatarFile,setAvatarFile]=useState<File|null>(null);const [error,setError]=useState("");const [message,setMessage]=useState("");const [busy,setBusy]=useState(false);
- const [chatAlias,setChatAlias]=useState("");const [aliasBusy,setAliasBusy]=useState(false);const [aliasError,setAliasError]=useState("");const [aliasMessage,setAliasMessage]=useState("");
+ const [name,setName]=useState(()=>sessionUser.live?sessionUser.name:"");const [email,setEmail]=useState(()=>sessionUser.live?sessionUser.email:"");const [role,setRole]=useState(()=>sessionUser.role??"");const [photoUrl,setPhotoUrl]=useState<string|null>(()=>sessionUser.photoUrl??null);const [authSource,setAuthSource]=useState<"mysuka"|"local"|null>(()=>sessionUser.authSource??null);const [nimNip,setNimNip]=useState<string|null>(()=>sessionUser.nimNip??null);const [faculty,setFaculty]=useState<string|null>(()=>sessionUser.faculty??null);const [department,setDepartment]=useState<string|null>(()=>sessionUser.department??null);const [avatarFile,setAvatarFile]=useState<File|null>(null);const [error,setError]=useState("");const [message,setMessage]=useState("");const [busy,setBusy]=useState(false);
+ const [chatAlias,setChatAlias]=useState(()=>sessionUser.chatAlias??"");const [aliasBusy,setAliasBusy]=useState(false);const [aliasError,setAliasError]=useState("");const [aliasMessage,setAliasMessage]=useState("");
  const [currentPassword,setCurrentPassword]=useState("");const [newPassword,setNewPassword]=useState("");const [confirmPassword,setConfirmPassword]=useState("");
+ useEffect(()=>{
+  if(sessionUser.live){
+   setName(prev=>prev||sessionUser.name);
+   setEmail(prev=>prev||sessionUser.email);
+   setRole(prev=>prev||(sessionUser.role??""));
+   setPhotoUrl(prev=>prev??sessionUser.photoUrl??null);
+   if(sessionUser.authSource)setAuthSource(prev=>prev??sessionUser.authSource);
+   setNimNip(prev=>prev??sessionUser.nimNip??null);
+   setFaculty(prev=>prev??sessionUser.faculty??null);
+   setDepartment(prev=>prev??sessionUser.department??null);
+   setChatAlias(prev=>prev||(sessionUser.chatAlias??""));
+  }
+ },[sessionUser.live,sessionUser.name,sessionUser.email,sessionUser.role,sessionUser.photoUrl,sessionUser.authSource,sessionUser.nimNip,sessionUser.faculty,sessionUser.department,sessionUser.chatAlias]);
  useEffect(()=>{fetchMyProfile().then(p=>{setName(p.displayName);setEmail(p.email);setRole(p.role);setPhotoUrl(p.photoUrl??null);if(p.authSource)setAuthSource(p.authSource);setNimNip(p.nimNip??null);setFaculty(p.faculty??null);setDepartment(p.department??null);setChatAlias(p.chatAlias??"");}).catch(e=>setError(errorText(e)));},[]);
  const effectiveAuthSource=authSource??sessionUser.authSource??null;
  const isMysuka=effectiveAuthSource==="mysuka";

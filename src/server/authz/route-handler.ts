@@ -86,10 +86,13 @@ export function withAuthenticatedRoute<
         request.headers.get('x-siska-background') === '1' ||
         request.nextUrl.searchParams.get('background') === '1';
 
+      const isMutation = request.method !== 'GET' && request.method !== 'HEAD';
       const rawCaller = await verifyRequestAuth(request, {
         touchActivity: options.countsAsUserActivity !== false && !isBackgroundPoll,
         enforceCsrf: true,
-        sensitiveOperation: Boolean(options.sensitiveOperation || options.adminOnly),
+        sensitiveOperation: Boolean(
+          options.sensitiveOperation || (options.adminOnly && isMutation),
+        ),
         requestId,
       });
 

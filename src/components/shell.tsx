@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { signOut } from "firebase/auth";
 import {
   ArrowLeft, Bot, ChevronDown, ChevronRight, Copy, FilePlus2, Headset, LayoutGrid, LogOut, Menu, FileText,
@@ -19,6 +19,8 @@ import { clearClientSessionState, useCurrentUser } from "@/lib/use-current-user"
 import { useUnreadSummary } from "@/lib/use-unread-summary";
 
 type Role = "user" | "admin";
+
+const InsideShellContext = createContext(false);
 
 // Simpan indeks tab terakhir lintas navigasi agar indikator bottom-nav tetap bergeser halus antar halaman
 const lastBottomNavIndex: Record<Role, number> = { user: 0, admin: 0 };
@@ -42,6 +44,18 @@ const NAV = {
 };
 
 export function AppShell({ role, children }: { role: Role; children: React.ReactNode }) {
+  const alreadyInsideShell = useContext(InsideShellContext);
+  if (alreadyInsideShell) {
+    return <>{children}</>;
+  }
+  return (
+    <InsideShellContext.Provider value={true}>
+      <AppShellInner role={role}>{children}</AppShellInner>
+    </InsideShellContext.Provider>
+  );
+}
+
+function AppShellInner({ role, children }: { role: Role; children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);

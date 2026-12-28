@@ -31,7 +31,7 @@ export const GET = withAuthenticatedRoute<ConversationMessagesRouteParams>(
 // POST /api/v1/conversations/[id]/messages
 export const POST = withAuthenticatedRoute<ConversationMessagesRouteParams>(
   async ({ request, requestId, caller, params }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.SEND_MESSAGE);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.SEND_MESSAGE);
     const conversationId = validateResourceId(params.id, 'conversationId');
     const contentTypeHeader = request.headers.get('content-type') || '';
 

@@ -32,7 +32,7 @@ export const GET = withAuthenticatedRoute<ConversationRouteParams>(
 // PATCH /api/v1/conversations/[id]
 export const PATCH = withAuthenticatedRoute<ConversationRouteParams>(
   async ({ request, requestId, caller, params }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
     const conversationId = validateResourceId(params.id, 'conversationId');
     const rawBody = await parseJsonObject(request);
     const input = validateUpdateConversationAdminInput(rawBody);
@@ -50,7 +50,7 @@ export const PATCH = withAuthenticatedRoute<ConversationRouteParams>(
 // DELETE /api/v1/conversations/[id]
 export const DELETE = withAuthenticatedRoute<ConversationRouteParams>(
   async ({ requestId, caller, params }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
     const conversationId = validateResourceId(params.id, 'conversationId');
     await deleteConversationByAdmin(caller, conversationId, requestId);
     return jsonSuccess({ deleted: true, id: conversationId }, requestId, 200);

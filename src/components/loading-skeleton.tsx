@@ -1,4 +1,28 @@
-export function RouteSkeleton({ role = "public" }: { role?: "public" | "user" | "admin" }) {
+export function RouteSkeleton({ role = "public" }: { role?: "public" | "user" | "admin" | "content" }) {
+  if (role === "content") {
+    return (
+      <div aria-live="polite" aria-busy="true" role="status">
+        <div className="loading-page-head">
+          <div>
+            <div className="skeleton skeleton-title large" />
+            <div className="skeleton skeleton-line short" />
+          </div>
+          <div className="skeleton skeleton-button action" />
+        </div>
+        <div className="loading-stats-grid">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div key={index} className={`skeleton loading-stat ${index === 0 ? "featured" : ""}`} />
+          ))}
+        </div>
+        <div className="card skeleton-card-table" style={{ marginTop: 24 }}>
+          <div className="skeleton skeleton-table-head" />
+          {Array.from({ length: 5 }).map((_, index) => (
+            <div key={index} className="skeleton skeleton-table-row" />
+          ))}
+        </div>
+      </div>
+    );
+  }
   const isAppShell = role === "user" || role === "admin";
 
   return (

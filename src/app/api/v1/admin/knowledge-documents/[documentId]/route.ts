@@ -14,7 +14,7 @@ interface KnowledgeDocRouteParams {
 // DELETE /api/v1/admin/knowledge-documents/[documentId]
 export const DELETE = withAuthenticatedRoute<KnowledgeDocRouteParams>(
   async ({ requestId, caller, params }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
     const documentId = validateResourceId(params.documentId, 'documentId');
     await deleteKnowledgeDocument(caller, documentId, requestId);
 

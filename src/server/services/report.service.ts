@@ -240,6 +240,7 @@ export async function createReport(
     [
       redisKeys.reportsSummaryReporter(authorized.uid),
       redisKeys.reportsSummaryAdmin(),
+      redisKeys.reportsListAll(),
       ...adminUsers.docs.map((adminUser) =>
         redisKeys.unreadNotificationCount(adminUser.id),
       ),
@@ -250,18 +251,26 @@ export async function createReport(
   return serializeReportDoc(reportRef.id, reportData);
 }
 
+async function loadAllSerializedReports(): Promise<SerializedReport[]> {
+  return getOrSetCache<SerializedReport[]>({
+    key: redisKeys.reportsListAll(),
+    ttlSeconds: CACHE_TTL_SECONDS.REPORTS_SUMMARY_ADMIN,
+    context: 'report.listAll',
+    fetcher: async () => {
+      const db = getAdminDb();
+      const snapshot = await db.collection('reports').get();
+      return snapshot.docs.map((doc) => serializeReportDoc(doc.id, doc.data()));
+    },
+  });
+}
+
 // Daftar Laporan Berpaginasi
 export async function listReports(
   caller: AuthenticatedCaller,
   query: ListReportsQuery,
 ): Promise<PaginatedReportsResult> {
   const authorized = requireRole(caller, ['reporter', 'admin']);
-  const db = getAdminDb();
-
-  const snapshot = await db.collection('reports').get();
-  const allReports = snapshot.docs.map((doc) =>
-    serializeReportDoc(doc.id, doc.data()),
-  );
+  const allReports = await loadAllSerializedReports();
 
   const visibleReports =
     authorized.role === 'reporter'
@@ -457,6 +466,7 @@ export async function updateReportStatus(
   await invalidateCacheKeys(
     [
       redisKeys.reportsSummaryAdmin(),
+      redisKeys.reportsListAll(),
       updatedReport.reporterId
         ? redisKeys.reportsSummaryReporter(updatedReport.reporterId)
         : null,

@@ -151,12 +151,14 @@ export async function patchSiskaSessionFields(
   sessionHash: string,
   patch: Partial<SiskaSessionDocument>,
   now = new Date(),
+  existingSession?: SiskaSessionDocument,
 ): Promise<void> {
   const redis = getRedisClient();
   if (redis) {
     try {
       const key = redisKeys.session(sessionHash);
-      const existing = await redis.get<SiskaSessionDocument>(key);
+      const existing =
+        existingSession ?? (await redis.get<SiskaSessionDocument>(key));
       if (!existing || typeof existing !== 'object') {
         return;
       }
@@ -671,7 +673,12 @@ export async function verifySiskaSessionToken(
   let effectiveLastActivityMs = lastActivityMs;
 
   if (options?.touchActivity === true) {
-    await patchSiskaSessionFields(sessionHash, { lastActivityAt: now }, now);
+    await patchSiskaSessionFields(
+      sessionHash,
+      { lastActivityAt: now },
+      now,
+      session,
+    );
     effectiveLastActivityMs = now.getTime();
   }
 
@@ -918,7 +925,12 @@ export async function touchSiskaSessionActivity(
   const cfg = options?.config ?? resolveMysukaSsoConfig();
   const now = options?.now ?? new Date();
 
-  await patchSiskaSessionFields(sessionHash, { lastActivityAt: now }, now);
+  await patchSiskaSessionFields(
+    sessionHash,
+    { lastActivityAt: now },
+    now,
+    verified.session,
+  );
 
   let remainingIdleSeconds: number | null = null;
   if (verified.session.authSource === 'mysuka') {

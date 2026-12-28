@@ -17,7 +17,7 @@ interface ReconciliationLinkParams {
 // POST /api/v1/admin/sso/reconciliation/[id]/link
 export const POST = withAuthenticatedRoute<ReconciliationLinkParams>(
   async ({ request, requestId, caller, params }) => {
-    enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
+    await enforceRateLimit(caller.uid, RATE_LIMIT_POLICIES.ADMIN_MUTATION);
     const reconciliationId = validateResourceId(params.id, 'reconciliationId');
     const rawBody = await parseJsonObject(request);
     const input = validateLinkSsoReconciliationInput(rawBody);

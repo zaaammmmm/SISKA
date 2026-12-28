@@ -252,6 +252,7 @@ export async function ensureCentralSessionActive(input: {
     input.sessionHash,
     { lastCentralCheckAt: now },
     now,
+    input.session,
   );
 
   return {
@@ -336,6 +337,7 @@ export async function syncCentralSessionActivity(input: {
       lastCentralCheckAt: now,
     },
     now,
+    input.session,
   );
 
   return {

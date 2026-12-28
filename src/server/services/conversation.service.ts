@@ -119,15 +119,35 @@ function serializeMessageDoc(id: string, data: DocumentData): SerializedMessage 
   };
 }
 
+function toMillisSafe(value: unknown): number {
+  if (!value) return Number.NaN;
+  if (typeof value === 'object' && 'toMillis' in value && typeof (value as { toMillis: () => number }).toMillis === 'function') {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  const iso = toIsoStringOrNull(value);
+  return iso ? new Date(iso).getTime() : Number.NaN;
+}
+
 // Hitung Pesan Belum Dibaca
 async function getUnreadMessageCount(
   conversationId: string,
   uid: string,
+  lastMessageAt?: string | null,
 ): Promise<number> {
+  if (lastMessageAt === null) {
+    return 0;
+  }
   const db = getAdminDb();
   const conversationRef = db.collection('conversations').doc(conversationId);
   const receiptSnap = await conversationRef.collection('readReceipts').doc(uid).get();
   const readAt = receiptSnap.exists ? receiptSnap.get('readAt') : null;
+  if (readAt && lastMessageAt) {
+    const readAtMs = toMillisSafe(readAt);
+    const lastMsgMs = toMillisSafe(lastMessageAt);
+    if (Number.isFinite(readAtMs) && Number.isFinite(lastMsgMs) && readAtMs >= lastMsgMs) {
+      return 0;
+    }
+  }
   const messagesRef = conversationRef.collection('messages');
   let query = messagesRef.orderBy('createdAt', 'asc');
   if (readAt) query = query.startAfter(readAt);
@@ -150,10 +170,13 @@ export async function listConversations(
       .limit(50)
       .get();
 
-    const items = await Promise.all(snap.docs.map(async (doc) => ({
-      ...serializeConversationDoc(doc.id, doc.data()),
-      unreadCount: await getUnreadMessageCount(doc.id, authorized.uid),
-    })));
+    const items = await Promise.all(snap.docs.map(async (doc) => {
+      const serialized = serializeConversationDoc(doc.id, doc.data());
+      return {
+        ...serialized,
+        unreadCount: await getUnreadMessageCount(doc.id, authorized.uid, serialized.lastMessageAt),
+      };
+    }));
     return { items, nextCursor: null };
   }
 
@@ -183,7 +206,7 @@ export async function listConversations(
 
   const items = await Promise.all(sorted.map(async (conversation) => ({
     ...conversation,
-    unreadCount: await getUnreadMessageCount(conversation.id, authorized.uid),
+    unreadCount: await getUnreadMessageCount(conversation.id, authorized.uid, conversation.lastMessageAt),
   })));
   return { items, nextCursor: null };
 }

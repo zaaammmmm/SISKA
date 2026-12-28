@@ -79,13 +79,25 @@ interface WindowEntry {
 }
 
 const buckets = new Map<string, WindowEntry>();
+const MAX_IN_MEMORY_BUCKETS = 1000;
 
 export function clearInMemoryRateLimitBuckets(): void {
   buckets.clear();
 }
 
+function pruneExpiredBuckets(now: number, maxWindowMs: number): void {
+  if (buckets.size <= MAX_IN_MEMORY_BUCKETS) return;
+  const cutoff = now - maxWindowMs;
+  for (const [k, entry] of buckets) {
+    if (entry.timestamps.length === 0 || entry.timestamps[entry.timestamps.length - 1] <= cutoff) {
+      buckets.delete(k);
+    }
+  }
+}
+
 function enforceInMemoryRateLimit(subjectKey: string, rule: RateLimitRule): void {
   const now = Date.now();
+  pruneExpiredBuckets(now, rule.windowMs);
   const windowStart = now - rule.windowMs;
   const mapKey = `${rule.action}:${subjectKey}`;
 
@@ -137,8 +149,10 @@ export async function enforceRateLimit(
     }
 
     const member = `${now}:${randomUUID()}`;
-    await client.zadd(key, { score: now, member });
-    await client.pexpire(key, rule.windowMs);
+    await Promise.all([
+      client.zadd(key, { score: now, member }),
+      client.pexpire(key, rule.windowMs),
+    ]);
   } catch (error) {
     if (error instanceof ApiError) {
       throw error;

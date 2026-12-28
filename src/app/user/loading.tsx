@@ -1,5 +1,5 @@
 import { RouteSkeleton } from "@/components/loading-skeleton";
 
 export default function Loading() {
-  return <RouteSkeleton role="user" />;
+  return <RouteSkeleton role="content" />;
 }

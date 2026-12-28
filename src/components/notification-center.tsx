@@ -79,22 +79,21 @@ export function NotificationCenter({ role }: { role: "user" | "admin" }) {
     [],
   );
 
-  // Muat daftar saat sesi server berubah (login/logout/revoke) tanpa memperpanjang idle timer.
+  // Bersihkan daftar saat sesi berakhir, tanpa fetch eager sebelum panel dibuka.
   useEffect(() => {
     if (!activeUid) {
       setItems([]);
       setIsLoading(false);
       setLoadError(false);
-      return;
     }
-    void refreshNotifications(true, true);
-  }, [activeUid, refreshNotifications]);
+  }, [activeUid]);
 
-  // Daftar ikut segar secara background setiap kali badge berubah.
+  // Muat & segarkan daftar hanya ketika panel notifikasi sedang dibuka.
   const summaryKey = `${summary.total}:${summary.reports}:${summary.chats}`;
   useEffect(() => {
-    if (activeUid) void refreshNotifications(false, true);
-  }, [activeUid, summaryKey, refreshNotifications]);
+    if (!open || !activeUid) return;
+    void refreshNotifications(items.length === 0, true);
+  }, [open, activeUid, summaryKey, refreshNotifications]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
