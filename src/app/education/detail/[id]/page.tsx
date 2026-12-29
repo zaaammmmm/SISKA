@@ -20,7 +20,9 @@ export async function generateMetadata({
   return { title: topic ? `Edukasi: ${topic}` : "Detail Edukasi" };
 }
 
-export const dynamic = "force-dynamic";
+export function generateStaticParams() {
+  return Object.keys(LESSON_TITLES).map((id) => ({ id }));
+}
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

@@ -882,3 +882,43 @@ test('LANGKAH-10: Struktur modul kanonis Firebase, Server Barrel, API Manifest, 
   );
 });
 
+test('CHAT-ADMIN-INIT: Admin dapat memulai chat dari detail laporan & beberapa laporan pelapor sama mengarah ke 1 chat yang sama', async () => {
+  resetMockFirebaseAdmin();
+
+  const report1 = await createReport(
+    CALLER_REPORTER_A,
+    {
+      category: 'Perundungan',
+      incidentAt: null,
+      location: null,
+      description: 'Laporan pertama pelapor A untuk uji chat inisiasi admin.',
+    },
+    'req_admin_chat_r1',
+  );
+  const report2 = await createReport(
+    CALLER_REPORTER_A,
+    {
+      category: 'Lainnya',
+      incidentAt: null,
+      location: null,
+      description: 'Laporan kedua pelapor A untuk uji chat inisiasi admin.',
+    },
+    'req_admin_chat_r2',
+  );
+
+  // Admin mulai chat dari laporan pertama -> membuat 1 percakapan terpadu dan langsung assigned ke admin
+  const first = await createOrOpenConversation(CALLER_ADMIN_1, {
+    reportId: report1.id,
+  });
+  assert.equal(first.created, true);
+  assert.equal(first.conversation.reporterId, CALLER_REPORTER_A.uid);
+  assert.equal(first.conversation.assignedAdminId, CALLER_ADMIN_1.uid);
+
+  // Admin buka chat lagi dari laporan kedua milik pelapor yang sama -> harus kembali ke percakapan yang sama
+  const second = await createOrOpenConversation(CALLER_ADMIN_1, {
+    reportId: report2.id,
+  });
+  assert.equal(second.created, false);
+  assert.equal(second.conversation.id, first.conversation.id);
+});
+

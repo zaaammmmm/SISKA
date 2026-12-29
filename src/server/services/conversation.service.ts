@@ -236,8 +236,123 @@ export async function createOrOpenConversation(
   caller: AuthenticatedCaller,
   input: CreateConversationInput,
 ): Promise<{ conversation: SerializedConversation; created: boolean }> {
-  const authorized = requireRole(caller, ['reporter']);
+  const authorized = requireRole(caller, ['reporter', 'admin']);
   const db = getAdminDb();
+
+  // Admin memulai atau membuka percakapan terpadu dengan pelapor dari detail laporan.
+  // Seluruh laporan milik pelapor yang sama diarahkan ke satu percakapan terbuka yang sama.
+  if (authorized.role === 'admin') {
+    const targetReportId = input.reportId ?? null;
+    if (!targetReportId) {
+      const msg = "Field 'reportId' wajib disertakan untuk memulai percakapan dari sisi petugas.";
+      throw ApiError.validation(msg, { reportId: msg });
+    }
+
+    const reportSnap = await db.collection('reports').doc(targetReportId).get();
+    const reportData = reportSnap.exists
+      ? decodeReportDocument(reportSnap.data()!)
+      : null;
+    assertCanReadReport(authorized, reportData);
+
+    const reporterId = reportData!.reporterId;
+    if (!reporterId) {
+      throw ApiError.notFound(INDISTINGUISHABLE_NOT_FOUND_MESSAGE);
+    }
+
+    const deterministicConvRef = db
+      .collection('conversations')
+      .doc(`conv_${reporterId}_general`);
+    const existingQuery = db
+      .collection('conversations')
+      .where('reporterId', '==', reporterId)
+      .orderBy('updatedAt', 'desc')
+      .limit(25);
+
+    return db.runTransaction(async (tx) => {
+      const [deterministicSnap, existingSnap] = await Promise.all([
+        tx.get(deterministicConvRef),
+        tx.get(existingQuery),
+      ]);
+
+      const now = new Date();
+      const canUseForAdmin = (data: ConversationDocument): boolean => {
+        if (data.status !== 'open') return false;
+        const assigned = resolveConversationAdminId(data);
+        return assigned === null || assigned === authorized.uid;
+      };
+
+      if (deterministicSnap.exists) {
+        const detData = deterministicSnap.data() as ConversationDocument;
+        if (canUseForAdmin(detData)) {
+          const assigned = resolveConversationAdminId(detData);
+          if (!assigned) {
+            tx.update(deterministicConvRef, {
+              assignedAdminId: authorized.uid,
+              updatedAt: now,
+            });
+            return {
+              conversation: serializeConversationDoc(deterministicSnap.id, {
+                ...detData,
+                assignedAdminId: authorized.uid,
+                updatedAt: now,
+              }),
+              created: false,
+            };
+          }
+          return {
+            conversation: serializeConversationDoc(deterministicSnap.id, detData),
+            created: false,
+          };
+        }
+      }
+
+      const matchingOpen = existingSnap.docs.find((doc) =>
+        canUseForAdmin(doc.data() as ConversationDocument),
+      );
+      if (matchingOpen) {
+        const matchData = matchingOpen.data() as ConversationDocument;
+        const assigned = resolveConversationAdminId(matchData);
+        if (!assigned) {
+          tx.update(matchingOpen.ref, {
+            assignedAdminId: authorized.uid,
+            updatedAt: now,
+          });
+          return {
+            conversation: serializeConversationDoc(matchingOpen.id, {
+              ...matchData,
+              assignedAdminId: authorized.uid,
+              updatedAt: now,
+            }),
+            created: false,
+          };
+        }
+        return {
+          conversation: serializeConversationDoc(matchingOpen.id, matchData),
+          created: false,
+        };
+      }
+
+      const targetRef = deterministicSnap.exists
+        ? db.collection('conversations').doc()
+        : deterministicConvRef;
+
+      const convData: ConversationDocument = {
+        type: 'report_admin',
+        reporterId,
+        assignedAdminId: authorized.uid,
+        reportId: null,
+        status: 'open',
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      tx.create(targetRef, convData);
+      return {
+        conversation: serializeConversationDoc(targetRef.id, convData),
+        created: true,
+      };
+    });
+  }
 
   const targetReportId = input.reportId ?? null;
   const deterministicConvId = targetReportId

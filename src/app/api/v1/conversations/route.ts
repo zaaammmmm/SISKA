@@ -35,5 +35,5 @@ export const POST = withAuthenticatedRoute(
       result.created ? 201 : 200,
     );
   },
-  { roles: ['reporter'] },
+  { roles: ['reporter', 'admin'] },
 );

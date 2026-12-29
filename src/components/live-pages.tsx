@@ -225,7 +225,7 @@ export function LiveUserDashboard() {
         <section className="help-card">
           <h3>Pelajari hak dan pilihanmu</h3>
           <p>Baca tentang batas pribadi, privasi, dan pilihan dukungan.</p>
-          <Link href="/education" className="link-teal">Buka materi edukasi</Link>
+          <Link href="/user/education" className="link-teal">Buka materi edukasi</Link>
         </section>
       </div>
     </AppShell>
@@ -467,9 +467,10 @@ export function LiveHistoryPage({admin=false}:{admin?:boolean}) {
 }
 
 function Detail({id,admin}:{id:string;admin:boolean}) {
+ const router = useRouter();
  const cachedDetail = getCachedPage<SerializedReportDetail>(`report:detail:${id}`);
  const [report,setReport]=useState<SerializedReportDetail|null>(() => cachedDetail ?? null);
- const [error,setError]=useState("");const [busy,setBusy]=useState(false);const [uploadBusy,setUploadBusy]=useState(false);
+ const [error,setError]=useState("");const [busy,setBusy]=useState(false);const [chatBusy,setChatBusy]=useState(false);const [uploadBusy,setUploadBusy]=useState(false);
  const [next,setNext]=useState<ReportStatus>(() => cachedDetail ? (cachedDetail.status==="submitted"?"under_review":cachedDetail.status==="under_review"?"in_progress":"resolved") : "under_review");
  const [note,setNote]=useState("");
  const [previews,setPreviews]=useState<Record<string,SignedDownloadUrlResult&{revealed?:boolean}>>({});
@@ -481,6 +482,7 @@ function Detail({id,admin}:{id:string;admin:boolean}) {
  async function previewPhoto(evidenceId:string){try{setError("");const res=await fetchEvidenceSignedDownloadUrl(id,evidenceId);setPreviews(old=>({...old,[evidenceId]:{...res,revealed:false}}));}catch(e){setError(errorText(e));}}
  function toggleReveal(evidenceId:string){setPreviews(old=>old[evidenceId]?{...old,[evidenceId]:{...old[evidenceId],revealed:!old[evidenceId].revealed}}:old);}
  async function uploadEvidence(file:File){setUploadBusy(true);setError("");try{await uploadEvidenceMultipart(id,file);await load();}catch(e){setError(errorText(e));}finally{setUploadBusy(false);}}
+ async function startChatWithReporter(){if(!report)return;setChatBusy(true);setError("");try{const conv=await openConversation(report.id);router.push(`/admin/chat?conversationId=${encodeURIComponent(conv.id)}`);}catch(e){setError(errorText(e));}finally{setChatBusy(false);}}
  return (
   <AppShell role={admin?"admin":"user"}>
     <Head title="Detail laporan" subtitle={`Nomor laporan ${id}`} action={<Link className="btn btn-outline" href={admin?"/admin/reports":"/user/reports"}>Kembali ke daftar</Link>}/>
@@ -554,6 +556,9 @@ function Detail({id,admin}:{id:string;admin:boolean}) {
               <label className="field"><span className="label">Catatan {isStatusNoteRequired(report.status,next)?<em className="req">wajib untuk perubahan ini</em>:<em className="opt">boleh dikosongkan</em>}</span><textarea className="textarea" style={{minHeight:120}} rows={4} required={isStatusNoteRequired(report.status,next)} value={note} onChange={e=>setNote(e.target.value)}/></label>
               <button className="btn btn-primary" disabled={busy}>{busy?"Menyimpan…":"Simpan status"}</button>
             </>)}
+            <hr style={{border:0,borderTop:"1px solid var(--line)",margin:"20px 0 16px"}}/>
+            <p className="help" style={{marginBottom:10}}>Hubungi pelapor langsung di satu ruang percakapan terpadu.</p>
+            <button type="button" className="btn btn-outline" disabled={chatBusy} onClick={()=>void startChatWithReporter()}>{chatBusy?"Membuka chat…":"Chat dengan pelapor"}</button>
           </form>
         ):(
           <aside className="side-panel">
@@ -573,9 +578,10 @@ export function LiveAdminReportDetail({id}:{id:string}){return <Detail id={id} a
 function ConversationChat({admin}:{admin:boolean}) {
  const router = useRouter();
  const searchParams = useSearchParams();
+ const requestedConvId = searchParams.get("conversationId") ?? "";
  const convCacheKey = `${admin ? "admin" : "user"}:conversations`;
  const cachedConvs = getCachedPage<SerializedConversation[]>(convCacheKey);
- const initialActive = cachedConvs?.[0]?.id ?? "";
+ const initialActive = requestedConvId || cachedConvs?.[0]?.id || "";
  const cachedInitialMsgs = initialActive ? getCachedPage<SerializedMessage[]>(`chat:messages:${initialActive}`) : undefined;
  const [conversations,setConversations]=useState<SerializedConversation[]>(() => cachedConvs ?? []);
  const [active,setActive]=useState(() => initialActive);
@@ -592,7 +598,7 @@ function ConversationChat({admin}:{admin:boolean}) {
  const [busy,setBusy]=useState(false);
  const [statusBusy,setStatusBusy]=useState(false);
  const [deletingId,setDeletingId]=useState("");
- const [mobilePane,setMobilePane]=useState<"list"|"chat">(admin?"list":"chat");
+ const [mobilePane,setMobilePane]=useState<"list"|"chat">(admin && !requestedConvId ? "list" : "chat");
  const composeRef=useRef<HTMLTextAreaElement>(null);
  const activeRef=useRef("");
  activeRef.current=active;
@@ -627,10 +633,13 @@ function ConversationChat({admin}:{admin:boolean}) {
    if(item.id!==activeRef.current&&(item.unreadCount??0)>0)nextUnread[item.id]=item.unreadCount;
   }
   setUnreadByConversation(nextUnread);
-  setActive(current=>current&&items.some(item=>item.id===current)?current:(items[0]?.id??""));
+  setActive(current=>{
+   if(requestedConvId && items.some(item=>item.id===requestedConvId))return requestedConvId;
+   return current&&items.some(item=>item.id===current)?current:(items[0]?.id??"");
+  });
   if(clearExistingError)setError("");
   setLoading(false);
- },[]);
+ },[admin,convCacheKey,requestedConvId]);
 
  // Auth dan daftar percakapan: ambil data terdekripsi dari API backend terlebih dahulu,
  // lalu gunakan listener Firestore hanya sebagai pemicu pembaruan realtime.
